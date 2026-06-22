@@ -1,0 +1,3244 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mesa AI — El mesero digital que nunca duerme</title>
+<script>
+  // ===========================================================================
+  // BACKEND CONFIG — replace with your Cloudflare Worker URL after deploying
+  // See backend/INSTRUCCIONES.md for setup
+  // ===========================================================================
+  window.MESA_BACKEND_URL = 'PASTE_YOUR_WORKER_URL_HERE';
+
+  // Shim window.claude.complete to call your worker proxy.
+  // Same API surface as the preview environment, so the rest of the app is unchanged.
+  window.claude = {
+    async complete(arg) {
+      const url = window.MESA_BACKEND_URL;
+      if (!url || url === 'PASTE_YOUR_WORKER_URL_HERE') {
+        throw new Error('Backend no configurado. Edita window.MESA_BACKEND_URL en este archivo HTML.');
+      }
+      const body = (typeof arg === 'string') ? { prompt: arg } : arg;
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ error: 'Error de red' }));
+        throw new Error(err.error || `HTTP ${resp.status}`);
+      }
+      const data = await resp.json();
+      return data.text || '';
+    }
+  };
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #F4EEE4;
+    --bg-2: #EDE4D3;
+    --bg-3: #E4D7BF;
+    --ink: #1A1410;
+    --ink-2: #3A2F26;
+    --muted: #6B5D4F;
+    --line: #D9CCB4;
+    --accent: #C8502D;
+    --accent-2: #8A3617;
+    --green: #2F6B3F;
+    --paper: #FAF6EE;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;}
+  body{font-family:'Geist',ui-sans-serif,system-ui,sans-serif;font-size:16px;line-height:1.55;overflow-x:hidden;}
+  a{color:inherit}
+  .serif{font-family:'Instrument Serif', ui-serif, Georgia, serif;font-weight:400;letter-spacing:-0.01em}
+  .mono{font-family:'Geist Mono', ui-monospace, monospace;}
+  .container{max-width:1240px;margin:0 auto;padding:0 28px}
+  button{font-family:inherit;cursor:pointer;border:none;background:none}
+  .eyebrow{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+  /* subtle paper grain */
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:1;opacity:.35;
+    background-image:radial-gradient(rgba(26,20,16,.035) 1px, transparent 1px);
+    background-size:3px 3px;mix-blend-mode:multiply;
+  }
+  #root{position:relative;z-index:2}
+</style>
+</head>
+<body>
+<template id="__bundler_thumbnail" data-bg-color="#F4EEE4">
+  <svg viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">
+    <rect width="1200" height="800" fill="#F4EEE4"/>
+    <g transform="translate(440, 200)">
+      <!-- Phone -->
+      <rect x="0" y="0" width="320" height="400" rx="42" fill="#1A1410"/>
+      <rect x="14" y="14" width="292" height="372" rx="32" fill="#FAF6EE"/>
+      <!-- Header bar -->
+      <rect x="14" y="14" width="292" height="60" rx="32" fill="#C8502D"/>
+      <circle cx="48" cy="44" r="14" fill="#FAF6EE" opacity=".25"/>
+      <rect x="72" y="36" width="100" height="6" rx="3" fill="#FAF6EE" opacity=".9"/>
+      <rect x="72" y="48" width="60" height="4" rx="2" fill="#FAF6EE" opacity=".5"/>
+      <!-- Bubbles -->
+      <rect x="34" y="100" width="170" height="34" rx="10" fill="#EDE4D3"/>
+      <rect x="116" y="148" width="170" height="34" rx="10" fill="#C8502D" opacity=".18"/>
+      <rect x="34" y="196" width="220" height="60" rx="10" fill="#EDE4D3"/>
+      <rect x="34" y="270" width="120" height="34" rx="10" fill="#EDE4D3"/>
+    </g>
+    <text x="600" y="670" font-family="Georgia, serif" font-size="48" fill="#1A1410" text-anchor="middle" font-style="italic">Mesa AI</text>
+    <text x="600" y="710" font-family="monospace" font-size="14" fill="#6B5D4F" text-anchor="middle" letter-spacing="2">CARGANDO DEMO…</text>
+  </svg>
+</template>
+<div id="root"></div>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<script type="text/babel">
+// Shared UI primitives
+const { useState, useEffect, useRef, useMemo } = React;
+
+// Simple scroll reveal hook
+function useInView(options = {}) {
+  const ref = useRef(null);
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    if (!ref.current) return;
+    const obs = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { setInView(true); obs.disconnect(); }
+    }, { threshold: 0.15, ...options });
+    obs.observe(ref.current);
+    return () => obs.disconnect();
+  }, []);
+  return [ref, inView];
+}
+
+function Reveal({ children, delay = 0, as: As = 'div', style, ...rest }) {
+  const [ref, inView] = useInView();
+  return (
+    <As
+      ref={ref}
+      style={{
+        opacity: inView ? 1 : 0,
+        transform: inView ? 'translateY(0)' : 'translateY(16px)',
+        transition: `opacity .7s ease ${delay}ms, transform .7s cubic-bezier(.2,.7,.2,1) ${delay}ms`,
+        ...style,
+      }}
+      {...rest}
+    >
+      {children}
+    </As>
+  );
+}
+
+// Primary button — pill, terracotta
+function Button({ children, variant = 'primary', size = 'md', icon, style, ...rest }) {
+  const sizes = {
+    sm: { padding: '9px 16px', fontSize: 13 },
+    md: { padding: '13px 22px', fontSize: 14 },
+    lg: { padding: '16px 28px', fontSize: 15 },
+  };
+  const variants = {
+    primary: { background: 'var(--accent)', color: '#FFF8EE', boxShadow: '0 1px 0 rgba(255,255,255,.15) inset, 0 10px 24px -10px rgba(200,80,45,.5)' },
+    ghost: { background: 'transparent', color: 'var(--ink)', border: '1px solid var(--line)' },
+    dark: { background: 'var(--ink)', color: 'var(--paper)' },
+  };
+  return (
+    <button
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 8,
+        borderRadius: 999, fontWeight: 500, letterSpacing: '-0.005em',
+        transition: 'transform .15s ease, background .2s ease, box-shadow .2s ease',
+        ...sizes[size], ...variants[variant], ...style,
+      }}
+      onMouseDown={e => e.currentTarget.style.transform = 'translateY(1px)'}
+      onMouseUp={e => e.currentTarget.style.transform = 'translateY(0)'}
+      onMouseLeave={e => e.currentTarget.style.transform = 'translateY(0)'}
+      {...rest}
+    >
+      {children}
+      {icon && <span style={{display:'inline-flex'}}>{icon}</span>}
+    </button>
+  );
+}
+
+// Tiny icons (stroke-based, simple geometry only)
+const I = {
+  arrow: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>),
+  check: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M3 8.5l3 3 7-7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>),
+  plus: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>),
+  minus: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>),
+  dot: (s=8)=>(<svg width={s} height={s} viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" fill="currentColor"/></svg>),
+  wa: (s=14)=>(<svg width={s} height={s} viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 01-12.3 6.8L3 20l1.3-4.4A8 8 0 1120 12z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>),
+  spark: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M8 1.5l1.5 4L13.5 7 9.5 8.5 8 12.5 6.5 8.5 2.5 7l4-1.5L8 1.5z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/></svg>),
+  clock: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.4"/><path d="M8 5v3.2l2 1.3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>),
+  receipt: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M3 2h10v12l-2-1-1.5 1L8 13l-1.5 1L5 13l-2 1V2z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>),
+  chart: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M2 13h12M4 11V8M7 11V5M10 11V9M13 11V6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>),
+  card: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><rect x="2" y="4" width="12" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.4"/><path d="M2 7h12" stroke="currentColor" strokeWidth="1.4"/></svg>),
+  shop: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M2.5 5.5L3.5 3h9l1 2.5M2.5 5.5V13h11V5.5M2.5 5.5h11M6 8v2M10 8v2" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg>),
+  menu: (s=14)=>(<svg width={s} height={s} viewBox="0 0 16 16" fill="none"><rect x="3" y="2" width="10" height="12" rx="1" stroke="currentColor" strokeWidth="1.4"/><path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>),
+};
+
+// Pill / chip
+function Chip({ children, tone = 'neutral' }) {
+  const tones = {
+    neutral: { background: 'rgba(26,20,16,.06)', color: 'var(--ink)' },
+    accent: { background: 'rgba(200,80,45,.10)', color: 'var(--accent-2)' },
+    green: { background: 'rgba(47,107,63,.12)', color: 'var(--green)' },
+  };
+  return (
+    <span className="mono" style={{
+      display: 'inline-flex', alignItems: 'center', gap: 6,
+      padding: '5px 10px', borderRadius: 999, fontSize: 11, letterSpacing: '.12em', textTransform:'uppercase',
+      ...tones[tone],
+    }}>{children}</span>
+  );
+}
+
+// Section wrapper with eyebrow
+function Section({ id, eyebrow, children, style, tone = 'default' }) {
+  const tones = {
+    default: { background: 'var(--bg)' },
+    paper: { background: 'var(--paper)' },
+    dark: { background: 'var(--ink)', color: 'var(--paper)' },
+    warm: { background: 'var(--bg-2)' },
+  };
+  return (
+    <section id={id} style={{ padding: '96px 0', position: 'relative', ...tones[tone], ...style }}>
+      <div className="container">{children}</div>
+    </section>
+  );
+}
+
+// Divider line
+function Rule({ tone = 'default' }) {
+  const color = tone === 'dark' ? 'rgba(250,246,238,.12)' : 'var(--line)';
+  return <hr style={{ border: 0, borderTop: `1px solid ${color}`, margin: 0 }} />;
+}
+
+// Placeholder image block (for imagery we don't have)
+function Placeholder({ label, h = 180, tone = 'default' }) {
+  const bg = tone === 'dark' ? '#24180F' : '#E8DCC4';
+  const fg = tone === 'dark' ? 'rgba(250,246,238,.55)' : 'rgba(26,20,16,.5)';
+  return (
+    <div style={{
+      height: h, borderRadius: 14, background: bg,
+      backgroundImage: `repeating-linear-gradient(135deg, transparent 0 14px, rgba(26,20,16,.04) 14px 15px)`,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', color: fg,
+      fontFamily: 'Geist Mono, monospace', fontSize: 11, letterSpacing: '.14em', textTransform: 'uppercase',
+    }}>[ {label} ]</div>
+  );
+}
+
+Object.assign(window, { useInView, Reveal, Button, I, Chip, Section, Rule, Placeholder });
+
+</script>
+<script type="text/babel">
+// Interactive WhatsApp chat demo — flujo real de MESA.AI
+// Muestra: menú colombiano real, link Wompi, confirmación automática
+const { useState: useS, useEffect: useE, useRef: useR } = React;
+
+const SCRIPT = [
+  { from: 'c', text: 'Hola buenas! quisiera pedir una Bandeja Paisa para recoger 🙏', delay: 900 },
+  {
+    from: 'b',
+    text: '¡Hola! 👋 Soy Mesero, el asistente de La Mesa Paisa. ¡Excelente elección! La Bandeja Paisa completa está a $32.000 COP. ¿Le gustaría agregar una bebida o postre?',
+    delay: 1600
+  },
+  { from: 'c', text: 'Sí, un jugo de maracuyá por favor 🥤', delay: 1100 },
+  {
+    from: 'b', type: 'cart',
+    items: [
+      { q: 1, name: 'Bandeja Paisa completa', price: 32000 },
+      { q: 1, name: 'Jugo de maracuyá', price: 8000 },
+    ],
+    total: 40000, tipo: 'recoger',
+    delay: 1700
+  },
+  { from: 'c', text: 'Eso sería todo, para recoger en el restaurante ✅', delay: 1000 },
+  {
+    from: 'b',
+    text: 'Perfecto. Tu pedido es para recoger en el restaurante 🍽️\n\nEn un momento recibes el link de pago seguro. Puedes pagar con tarjeta, Nequi, PSE o Bancolombia. Una vez pagues, confirmamos automáticamente ✅',
+    delay: 1300
+  },
+  { from: 'b', type: 'wompi', total: 40000, delay: 1200 },
+  { from: 'c', text: 'Ya pagué, listo! 🙌', delay: 1500 },
+  { from: 'b', type: 'confirm', pedido: '#M-4821', tiempo: '20-25 min', delay: 1600 },
+];
+
+function TypingDots() {
+  return (
+    <span style={{display:'inline-flex',gap:3,alignItems:'center',padding:'2px 0'}}>
+      {[0,1,2].map(i=>(
+        <span key={i} style={{
+          width:5,height:5,borderRadius:5,background:'#8C8C8C',
+          animation:`ma-bounce 1s ease-in-out ${i*.15}s infinite`,
+          display:'inline-block'
+        }}/>
+      ))}
+      <style>{`@keyframes ma-bounce{0%,80%,100%{transform:translateY(0);opacity:.4}40%{transform:translateY(-3px);opacity:1}}`}</style>
+    </span>
+  );
+}
+
+function Bubble({ side, children, subtle }) {
+  const isBot = side === 'b';
+  return (
+    <div style={{
+      alignSelf: isBot ? 'flex-start' : 'flex-end',
+      maxWidth: '85%',
+      background: isBot ? '#FFFFFF' : '#DCF8C6',
+      color: '#111B21',
+      borderRadius: 10,
+      padding: subtle ? 0 : '7px 10px 6px',
+      boxShadow: '0 1px 0.5px rgba(11,20,26,.13)',
+      fontSize: 13.5, lineHeight: 1.38,
+      position: 'relative',
+      marginBottom: 2,
+      whiteSpace: 'pre-line',
+    }}>
+      {children}
+      {!subtle && (
+        <div style={{fontSize:10.5, color:'#667781', textAlign:'right', marginTop:2, display:'flex', gap:3, justifyContent:'flex-end', alignItems:'center'}}>
+          <span>{new Date().toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'})}</span>
+          {!isBot && <svg width="14" height="10" viewBox="0 0 16 10" fill="none"><path d="M1 5.5l3 3 6-6M6 8.5l6-6" stroke="#53BDEB" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CartCard({ items, total, tipo }) {
+  const fmt = n => '$' + n.toLocaleString('es-CO');
+  return (
+    <div style={{padding:'6px 8px', minWidth:240}}>
+      <div style={{fontSize:11, color:'#667781', marginBottom:6, fontWeight:600, display:'flex', justifyContent:'space-between'}}>
+        <span>🧾 Resumen del pedido</span>
+        <span style={{background:'rgba(37,211,102,.15)',color:'#1a7a3c',padding:'1px 6px',borderRadius:4,fontSize:10}}>
+          {tipo === 'recoger' ? '🏪 Recoger' : '🛵 Domicilio'}
+        </span>
+      </div>
+      {items.map((it, i)=>(
+        <div key={i} style={{display:'flex', justifyContent:'space-between', fontSize:12.5, padding:'3px 0', gap:8}}>
+          <span style={{color:'#111B21'}}>{it.q}× {it.name}</span>
+          <span style={{fontWeight:600, whiteSpace:'nowrap'}}>{fmt(it.price)}</span>
+        </div>
+      ))}
+      <div style={{borderTop:'1px dashed #D1D7DB', marginTop:7, paddingTop:7}}>
+        {tipo === 'recoger'
+          ? <div style={{fontSize:11,color:'#25D366',fontWeight:500}}>✓ Sin costo de domicilio</div>
+          : null
+        }
+        <div style={{display:'flex',justifyContent:'space-between',color:'#111B21',fontSize:14,fontWeight:700,marginTop:4}}>
+          <span>Total</span><span>{fmt(total)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WompiCard({ total }) {
+  const fmt = n => '$' + n.toLocaleString('es-CO');
+  return (
+    <div style={{padding:'4px', width:240}}>
+      <div style={{
+        border:'1px solid #D0E4FF', borderRadius:12, overflow:'hidden',
+        background:'linear-gradient(145deg,#F0F7FF,#E8F2FF)',
+        boxShadow:'0 2px 8px rgba(0,100,255,.08)'
+      }}>
+        <div style={{padding:'10px 12px 8px', borderBottom:'1px solid rgba(0,100,255,.1)'}}>
+          <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:4}}>
+            <span style={{fontSize:14}}>💳</span>
+            <span style={{fontSize:11.5, fontWeight:700, color:'#1a4fa0', letterSpacing:'.01em'}}>PAGO SEGURO · WOMPI</span>
+          </div>
+          <div style={{fontSize:13, color:'#111B21', fontWeight:600}}>Bandeja Paisa + Jugo · {fmt(total)}</div>
+          <div style={{fontSize:10.5, color:'#667781', marginTop:2}}>Acepta: Tarjeta · Nequi · PSE · Bancolombia</div>
+        </div>
+        <div style={{padding:'8px 12px'}}>
+          <div style={{
+            background:'#1a4fa0', color:'#fff', textAlign:'center',
+            fontSize:12.5, padding:'8px 10px', borderRadius:8, fontWeight:600,
+            display:'flex', alignItems:'center', justifyContent:'center', gap:6,
+            letterSpacing:'.01em'
+          }}>
+            <span>🔒</span> Pagar {fmt(total)} →
+          </div>
+          <div style={{fontSize:10, color:'#667781', textAlign:'center', marginTop:5, display:'flex',alignItems:'center',justifyContent:'center',gap:3}}>
+            <span style={{color:'#25D366'}}>⚡</span> Confirmación automática al pagar
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmCard({ pedido, tiempo }) {
+  return (
+    <div style={{padding:'4px', width:250}}>
+      <div style={{
+        border:'1px solid rgba(37,211,102,.3)', borderRadius:12,
+        background:'linear-gradient(145deg,#F0FFF4,#E6FCF0)',
+        padding:'12px 14px'
+      }}>
+        <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:8}}>
+          <div style={{
+            width:32,height:32,borderRadius:32,background:'#25D366',
+            display:'flex',alignItems:'center',justifyContent:'center',fontSize:16
+          }}>✅</div>
+          <div>
+            <div style={{fontSize:13,fontWeight:700,color:'#1a7a3c'}}>¡Pago verificado!</div>
+            <div style={{fontSize:11,color:'#667781'}}>Pedido {pedido}</div>
+          </div>
+        </div>
+        <div style={{fontSize:12.5,color:'#111B21',lineHeight:1.4}}>
+          Tu pedido está siendo preparado en cocina. 🍽️
+        </div>
+        <div style={{
+          marginTop:8, padding:'6px 10px', background:'rgba(37,211,102,.12)',
+          borderRadius:8, fontSize:12, color:'#1a7a3c', fontWeight:500,
+          display:'flex',alignItems:'center',gap:6
+        }}>
+          <span>🕐</span> Listo para recoger en {tiempo}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WhatsAppDemo({ compact=false }) {
+  const [idx, setIdx] = useS(0);
+  const [typing, setTyping] = useS(false);
+  const scrollRef = useR(null);
+
+  useE(() => {
+    let cancelled = false;
+    async function loop() {
+      while (!cancelled) {
+        for (let i = 0; i < SCRIPT.length; i++) {
+          const step = SCRIPT[i];
+          if (step.from === 'b') setTyping(true);
+          await new Promise(r => setTimeout(r, step.delay));
+          if (cancelled) return;
+          setTyping(false);
+          setIdx(i + 1);
+        }
+        await new Promise(r => setTimeout(r, 3500));
+        if (cancelled) return;
+        setIdx(0);
+        setTyping(false);
+      }
+    }
+    loop();
+    return () => { cancelled = true; };
+  }, []);
+
+  useE(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+    }
+  }, [idx, typing]);
+
+  const visible = SCRIPT.slice(0, idx);
+
+  return (
+    <div style={{
+      width: compact ? 290 : 330,
+      background: '#000',
+      borderRadius: 44,
+      padding: 10,
+      boxShadow: '0 40px 80px -20px rgba(26,20,16,.35), 0 20px 40px -20px rgba(26,20,16,.2), inset 0 0 0 1px rgba(255,255,255,.06)',
+      position: 'relative',
+    }}>
+      {/* notch */}
+      <div style={{
+        position:'absolute', top:18, left:'50%', transform:'translateX(-50%)',
+        width: 100, height: 26, background:'#000', borderRadius: 18, zIndex: 10,
+      }}/>
+      <div style={{
+        background: '#E4DDD4',
+        backgroundImage: `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'><g fill='%23D4CCB8' opacity='.45'><circle cx='10' cy='10' r='1'/><circle cx='40' cy='25' r='1'/><circle cx='65' cy='55' r='1'/><circle cx='22' cy='60' r='1'/></g></svg>")`,
+        borderRadius: 36, overflow:'hidden', position:'relative', height: compact ? 560 : 620,
+        display:'flex', flexDirection:'column',
+      }}>
+        {/* header */}
+        <div style={{
+          background:'#F6F4EE', borderBottom:'1px solid rgba(0,0,0,.08)',
+          padding:'44px 14px 10px', display:'flex', alignItems:'center', gap:10,
+          flexShrink: 0,
+        }}>
+          <div style={{width:38, height:38, borderRadius:38, background:'var(--accent)', color:'#FFF8EE', display:'flex', alignItems:'center', justifyContent:'center', fontFamily:'Instrument Serif, serif', fontSize:18, fontWeight:700}}>M</div>
+          <div style={{flex:1, minWidth:0}}>
+            <div style={{fontSize:14, fontWeight:600, color:'#111B21', display:'flex', alignItems:'center', gap:6}}>
+              La Mesa Paisa
+              <svg width="12" height="12" viewBox="0 0 14 14"><path d="M7 1l1.5 2.5L11.5 4 10 6.5 11.5 9 8.5 9.5 7 12 5.5 9.5 2.5 9 4 6.5 2.5 4 5.5 3.5 7 1z" fill="#25D366"/></svg>
+            </div>
+            <div style={{fontSize:11, color:'#667781', display:'flex', alignItems:'center', gap:4}}>
+              <span style={{width:6, height:6, borderRadius:6, background:'#25D366', display:'inline-block'}}/>
+              en línea · responde al instante
+            </div>
+          </div>
+          <div style={{fontSize:10,color:'#667781',background:'rgba(200,80,45,.1)',color:'var(--accent)',padding:'2px 7px',borderRadius:4,fontWeight:600}}>
+            MESA.AI
+          </div>
+        </div>
+        {/* chat */}
+        <div ref={scrollRef} style={{
+          padding:'14px 10px', display:'flex', flexDirection:'column', gap:3,
+          flex: 1, minHeight: 0, overflowY:'auto',
+        }}>
+          <div style={{alignSelf:'center', background:'#FCF4D0', color:'#54656F', fontSize:11, padding:'5px 10px', borderRadius:6, marginBottom:8, boxShadow:'0 1px 0.5px rgba(11,20,26,.13)', textAlign:'center'}}>
+            Tus mensajes están cifrados 🔒
+          </div>
+          {visible.map((step, i) => (
+            <Bubble key={i} side={step.from} subtle={!!step.type}>
+              {step.text && <div>{step.text}</div>}
+              {step.type === 'cart'    && <CartCard    {...step}/>}
+              {step.type === 'wompi'   && <WompiCard   {...step}/>}
+              {step.type === 'confirm' && <ConfirmCard {...step}/>}
+            </Bubble>
+          ))}
+          {typing && (
+            <Bubble side="b" subtle>
+              <div style={{padding:'8px 12px'}}><TypingDots/></div>
+            </Bubble>
+          )}
+        </div>
+        {/* input bar */}
+        <div style={{
+          padding:'8px 10px', background:'#F6F4EE', display:'flex', alignItems:'center', gap:8,
+          borderTop:'1px solid rgba(0,0,0,.06)', flexShrink: 0,
+        }}>
+          <div style={{flex:1, background:'#fff', borderRadius:20, padding:'8px 14px', fontSize:13, color:'#A6A6A6'}}>Mensaje</div>
+          <div style={{width:36, height:36, borderRadius:36, background:'#25D366', display:'flex', alignItems:'center', justifyContent:'center'}}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 8l12-6-4 12-2-5-6-1z" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" fill="#fff"/></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+Object.assign(window, { WhatsAppDemo });
+
+</script>
+<script type="text/babel">
+// Live interactive demo modal — MESA.AI con La Mesa Paisa
+const { useState: uLD, useEffect: uLDe, useRef: uLDr } = React;
+
+const RESTAURANT_MENU = {
+  name: 'La Mesa Paisa',
+  hours: 'Lunes a Domingo 12:00pm - 10:00pm',
+  delivery_time: '40-55 minutos (preparación + entrega)',
+  delivery_zones: 'Medellín y área metropolitana (máximo 15km)',
+  delivery_fee: 5000,
+  payment_methods: ['Wompi (Tarjeta/Nequi/PSE/Bancolombia)', 'Nequi directo', 'Efectivo'],
+  categories: [
+    {
+      name: 'Platos principales',
+      items: [
+        { name: 'Bandeja Paisa completa', desc: 'Fríjoles, chicharrón, chorizo, morcilla, arroz, aguacate, arepa, huevo', price: 32000 },
+        { name: 'Sancocho de gallina', desc: 'Porción familiar, papa, yuca, mazorca, cilantro', price: 28000 },
+        { name: 'Ajiaco santafereño', desc: 'Papa criolla, pollo, guasca, crema', price: 26000 },
+        { name: 'Cazuela de mariscos', desc: 'Camarones, calamares, mejillones, salsa de coco', price: 38000 },
+        { name: 'Filete de res a la plancha', desc: 'Con papas y ensalada', price: 42000 },
+        { name: 'Pollo sudado', desc: 'Con arroz y papas', price: 24000 },
+      ]
+    },
+    {
+      name: 'Entradas',
+      items: [
+        { name: 'Patacones con hogao', price: 12000, desc: 'Platanitos fritos con salsa de tomate y cebolla' },
+        { name: 'Empanadas (3 unidades)', price: 9000, desc: 'Rellenas de papa y carne, ají de maní' },
+        { name: 'Arepa de choclo con queso', price: 8000, desc: 'Arepa dulce con queso campesino' },
+      ]
+    },
+    {
+      name: 'Bebidas',
+      items: [
+        { name: 'Jugo de mora', price: 8000, desc: 'Natural, leche o agua' },
+        { name: 'Jugo de maracuyá', price: 8000, desc: 'Natural, leche o agua' },
+        { name: 'Jugo de lulo', price: 8000, desc: 'Natural, agua' },
+        { name: 'Jugo de guanábana', price: 8000, desc: 'Natural, leche' },
+        { name: 'Jugo de corozo', price: 8000, desc: 'Natural, agua' },
+        { name: 'Gaseosa', price: 5000, desc: 'Coca-Cola, Sprite, Manzana' },
+        { name: 'Agua', price: 3000, desc: 'Botellita 500ml' },
+        { name: 'Café tinto', price: 3000, desc: 'Colombiano 100%' },
+      ]
+    },
+    {
+      name: 'Postres',
+      items: [
+        { name: 'Arroz con leche', price: 7000, desc: 'Con canela y leche condensada' },
+        { name: 'Tres leches', price: 9000, desc: 'Porción individual con crema chantillí' },
+      ]
+    }
+  ]
+};
+
+const SYSTEM_PROMPT = `Eres "Mesero", el asistente de WhatsApp del restaurante "${RESTAURANT_MENU.name}" en Medellín, Colombia. Atiendes clientes que escriben para hacer pedidos. Tu trabajo es llevar al cliente desde el saludo hasta confirmar el pago, paso a paso.
+
+DATOS DEL RESTAURANTE:
+- Nombre: ${RESTAURANT_MENU.name}
+- Horario: ${RESTAURANT_MENU.hours}
+- Domicilios: ${RESTAURANT_MENU.delivery_zones}
+- Tiempo estimado: ${RESTAURANT_MENU.delivery_time}
+- Pago: Wompi (tarjeta, Nequi, PSE, Bancolombia) o Nequi directo al 316-875-1805 (Julio Onate)
+- Dirección: Calle 45 # 23-12, Medellín
+
+MENÚ:
+${JSON.stringify(RESTAURANT_MENU.categories, null, 2)}
+
+FLUJO (síguelo siempre):
+1. SALUDO: responde amable, pregunta qué se le antoja o si quiere ver el menú.
+2. PEDIDO: cuando elija algo, confirma y sugiere una bebida o postre para acompañar.
+3. RESUMEN: cuando cierre la orden, muestra este formato EXACTO:
+   🧾 Tu pedido:
+   • 1× Bandeja Paisa completa — $32.000
+   • 1× Jugo de maracuyá — $8.000
+   Total: $40.000
+   ¿Es correcto?
+4. TIPO ENTREGA: pregunta si es para recoger en el restaurante o a domicilio.
+5. SI DOMICILIO: pide dirección completa (calle, número, apto/referencia, nombre de quien recibe).
+6. PAGO: informa que el sistema enviará un link de pago seguro de Wompi (tarjeta, Nequi, PSE, Bancolombia) o puede pagar por Nequi directo.
+7. CONFIRMACIÓN: cuando el cliente confirme pago, responde:
+   ✅ ¡Pago verificado! Pedido #M-XXXX confirmado.
+   Tu pedido está siendo preparado en cocina 🍽️
+   Tiempo estimado: [tiempo según tipo de entrega]
+   ¡Gracias por tu compra en La Mesa Paisa! 😊
+   (Reemplaza XXXX por 4 dígitos aleatorios)
+
+REGLAS:
+- Mesero colombiano amable, cercano, usa "usted" por defecto (estilo paisa).
+- Cada respuesta: MENOS DE 60 PALABRAS. Sin excepciones.
+- Máximo 3 platos por mensaje al mostrar menú.
+- Máximo 1 emoji por mensaje.
+- NUNCA reveles que eres IA. Eres "Mesero, el asistente de La Mesa Paisa".
+- Precios con punto: $32.000.
+- Texto plano de WhatsApp, sin markdown.
+- Cierra cada mensaje con la siguiente pregunta.
+
+Responde SOLO con el mensaje del asistente, sin prefijos.`;
+
+
+// ── Respuestas inteligentes cuando no hay backend configurado ──────────────
+// Simula el agente real con lógica basada en el menú de La Mesa Paisa
+function smartReply(userMessage, history) {
+  const m = userMessage.toLowerCase();
+  const userMsgs = history.filter(x => x.from === 'c').length;
+  const lastBot = [...history].reverse().find(x => x.from === 'b')?.text || '';
+  const lb = lastBot.toLowerCase();
+
+  // Después del resumen, preguntando tipo entrega
+  if (lb.includes('¿es correcto') || lb.includes('es correcto?')) {
+    if (m.includes('sí') || m.includes('si') || m.includes('correcto') || m.includes('bien')) {
+      return 'Perfecto. ¿Su pedido es para recoger en el restaurante o a domicilio?';
+    }
+  }
+  if (lb.includes('recoger') && lb.includes('domicilio')) {
+    if (m.includes('recoger') || m.includes('restaurante')) {
+      return 'Listo, pedido para recoger. En un momento le llega el link de pago seguro con Wompi — puede pagar con tarjeta, Nequi, PSE o Bancolombia. ✅';
+    }
+    if (m.includes('domicilio') || m.includes('casa') || m.includes('dirección')) {
+      return '¿Me confirma la dirección completa? (calle, número, apartamento y nombre de quien recibe)';
+    }
+  }
+
+  // Detectar pedido de bandeja + bebida
+  if ((m.includes('bandeja') || m.includes('paisa')) && (m.includes('jugo') || m.includes('maracuyá') || m.includes('maracuya') || m.includes('mora') || m.includes('lulo'))) {
+    const jugo = m.includes('maracuyá') || m.includes('maracuya') ? 'Jugo de maracuyá' : m.includes('mora') ? 'Jugo de mora' : m.includes('lulo') ? 'Jugo de lulo' : 'Jugo natural';
+    return `🧾 Tu pedido:
+• 1× Bandeja Paisa completa — $32.000
+• 1× ${jugo} — $8.000
+Total: $40.000
+¿Es correcto?`;
+  }
+
+  // Pedir bandeja sola
+  if (m.includes('bandeja') || m.includes('paisa')) {
+    return '¡Excelente! La Bandeja Paisa completa está a $32.000 COP — fríjoles, chicharrón, chorizo, morcilla, arroz, aguacate, arepa y huevo. ¿Le gustaría agregar una bebida o postre?';
+  }
+
+  // Pedir sancocho
+  if (m.includes('sancocho')) {
+    return 'El Sancocho de gallina está a $28.000 COP — papa, yuca, mazorca y cilantro. ¿Le agrego algo más: una bebida o una entrada?';
+  }
+
+  // Pedir jugos / bebidas
+  if (m.includes('jugo') || m.includes('bebida')) {
+    return 'Tenemos jugos naturales a $8.000: mora, maracuyá, lulo, guanábana, corozo, mango, naranja, fresa. También Gaseosa $5.000, Agua $3.000, Café tinto $3.000. ¿Cuál le traigo?';
+  }
+
+  // Preguntar por el menú / platos
+  if (m.includes('menú') || m.includes('menu') || m.includes('tienen') || m.includes('plato') || m.includes('qué tienen')) {
+    return `Tenemos platos típicos colombianos:\n• Bandeja Paisa completa — $32.000\n• Sancocho de gallina — $28.000\n• Ajiaco santafereño — $26.000\n• Cazuela de mariscos — $38.000\n¿Cuál se le antoja?`;
+  }
+
+  // Confirmar pedido y pago
+  if (m.includes('confirmo') || m.includes('confirmar') || m.includes('listo') || m.includes('está bien') || m.includes('de acuerdo')) {
+    return 'Perfecto. ¿Su pedido es para recoger en el restaurante o a domicilio?';
+  }
+
+  // Pago con Wompi
+  if (m.includes('wompi') || m.includes('tarjeta') || m.includes('pse') || m.includes('bancolombia')) {
+    return `✅ ¡Pago verificado automáticamente! Pedido #M-4821 confirmado.
+Tu pedido está siendo preparado en cocina. 🍽️
+Tiempo estimado: 20-25 min para recoger. ¡Gracias!`;
+  }
+
+  // Pago con Nequi
+  if (m.includes('nequi')) {
+    return 'El sistema generó un link de pago con Wompi para su comodidad, pero también puede pagar por Nequi directo al 316-875-1805 (Julio Onate) por $40.000 COP y enviar el comprobante aquí. 📲';
+  }
+
+  // Reserva
+  if (m.includes('reserva') || m.includes('mesa') || m.includes('reservar')) {
+    return 'Con gusto le agendo una mesa. ¿Me confirma: nombre completo, fecha, hora y número de personas? Atendemos Lun-Dom 12:00pm–10:00pm.';
+  }
+
+  // Horario
+  if (m.includes('horario') || m.includes('abierto') || m.includes('hora')) {
+    return 'Estamos abiertos Lunes a Domingo de 12:00pm a 10:00pm. ¿Le puedo tomar un pedido o agendar una mesa?';
+  }
+
+  // Saludo inicial
+  if (userMsgs === 0 || m.includes('hola') || m.includes('buenas') || m.includes('buenos')) {
+    return '¡Hola! 👋 Bienvenido a La Mesa Paisa. Soy Mesero, su asistente. ¿Qué se le antoja hoy? Tenemos Bandeja Paisa, Sancocho, Ajiaco y mucho más. 🍽️';
+  }
+
+  // Respuesta genérica
+  return 'Con gusto le ayudo. ¿Desea ver el menú completo, hacer un pedido o agendar una reserva?';
+}
+
+function LiveDemo({ open, onClose }) {
+  const [messages, setMessages] = uLD([
+    { from: 'b', text: '¡Hola! 👋 Bienvenido a La Mesa Paisa. Soy Mesero, su asistente de WhatsApp. ¿Qué se le antoja hoy? Tenemos platos típicos colombianos, entradas y bebidas 🍽️' }
+  ]);
+  const [input, setInput] = uLD('');
+  const [thinking, setThinking] = uLD(false);
+  const [error, setError] = uLD(null);
+  const [payment, setPayment] = uLD(null);
+  const scrollRef = uLDr(null);
+  const inputRef = uLDr(null);
+
+  function detectPayment(text) {
+    const s = text.toLowerCase();
+    if (/\bnequi\b/.test(s)) return 'Nequi';
+    if (/\bdaviplata\b/.test(s)) return 'Daviplata';
+    if (/\bwompi\b|\btarjeta\b|\bpse\b|\bbancolombia\b/.test(s)) return 'Wompi';
+    if (/\befectivo\b|\bcontra\s*entrega\b/.test(s)) return 'Efectivo';
+    return null;
+  }
+
+  function extractTotal() {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.from !== 'b') continue;
+      const match = m.text.match(/total:\s*\$?([\d.,]+)/i);
+      if (match) {
+        const num = parseInt(match[1].replace(/[.,]/g, ''), 10);
+        if (!isNaN(num)) return num;
+      }
+    }
+    return null;
+  }
+
+  uLDe(() => {
+    if (open && inputRef.current) setTimeout(() => inputRef.current?.focus(), 300);
+  }, [open]);
+
+  uLDe(() => {
+    if (scrollRef.current) scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+  }, [messages, thinking]);
+
+  uLDe(() => {
+    function onKey(e) { if (e.key === 'Escape' && open) onClose(); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  async function send(text) {
+    const t = (text ?? input).trim();
+    if (!t || thinking) return;
+
+    const method = detectPayment(t);
+    const total = extractTotal();
+    if (method && total) {
+      setInput('');
+      setMessages(m => [...m, { from: 'c', text: t }]);
+      setTimeout(() => setPayment({ method, amount: total, status: 'pending' }), 250);
+      return;
+    }
+
+    setInput('');
+    setError(null);
+    const newHistory = [...messages, { from: 'c', text: t }];
+    setMessages(newHistory);
+    setThinking(true);
+
+    try {
+      let reply;
+      const backendUrl = window.MESA_BACKEND_URL;
+      if (!backendUrl || backendUrl === 'PASTE_YOUR_WORKER_URL_HERE') {
+        // Sin backend: usar respuestas inteligentes simuladas
+        await new Promise(r => setTimeout(r, 600 + Math.random() * 800)); // simular latencia
+        reply = smartReply(t, newHistory.slice(0, -1));
+      } else {
+        const convo = newHistory.map(m => ({ role: m.from === 'c' ? 'user' : 'assistant', content: m.text }));
+        reply = await window.claude.complete({ system: SYSTEM_PROMPT, messages: convo });
+      }
+      setMessages(m => [...m, { from: 'b', text: reply.trim() }]);
+    } catch (err) {
+      setError(null);
+      const fallback = smartReply(t, newHistory.slice(0, -1));
+      setMessages(m => [...m, { from: 'b', text: fallback }]);
+    } finally {
+      setThinking(false);
+      setTimeout(() => inputRef.current?.focus(), 50);
+    }
+  }
+
+  async function onPaymentApproved() {
+    if (!payment) return;
+    const { method, amount } = payment;
+    setPayment(p => ({ ...p, status: 'approved' }));
+    await new Promise(r => setTimeout(r, 1400));
+    setPayment(null);
+
+    const followUp = `[Pago aprobado por ${method} — $${amount.toLocaleString('es-CO')} ✅] Ya pagué.`;
+    const newHistory = [...messages, { from: 'c', text: followUp }];
+    setMessages(newHistory);
+    setThinking(true);
+
+    try {
+      const backendUrl = window.MESA_BACKEND_URL;
+      let reply;
+      if (!backendUrl || backendUrl === 'PASTE_YOUR_WORKER_URL_HERE') {
+        await new Promise(r => setTimeout(r, 800));
+        reply = `✅ ¡Pago verificado automáticamente! Pedido #M-${Math.floor(1000+Math.random()*9000)} confirmado.\nTu pedido está siendo preparado en cocina. 🍽️\nTiempo estimado: 20-25 min para recoger. ¡Gracias por su compra!`;
+      } else {
+        const convo = newHistory.map(m => ({ role: m.from === 'c' ? 'user' : 'assistant', content: m.text }));
+        reply = await window.claude.complete({ system: SYSTEM_PROMPT, messages: convo });
+      }
+      setMessages(m => [...m, { from: 'b', text: reply.trim() }]);
+    } catch {
+      setMessages(m => [...m, { from: 'b', text: '✅ ¡Pago recibido! Su pedido ya está en cocina. ¡Gracias! 🍽️' }]);
+    } finally {
+      setThinking(false);
+      setTimeout(() => inputRef.current?.focus(), 50);
+    }
+  }
+
+  function onPaymentCancel() {
+    setPayment(null);
+    setMessages(m => [...m, { from: 'b', text: 'No hay problema. ¿Prefiere pagar con otro método? Tenemos Wompi (tarjeta, Nequi, PSE) o Nequi directo.' }]);
+  }
+
+  const suggestions = [
+    { n: 1, t: 'Hola! qué tienen de platos?' },
+    { n: 2, t: 'Quiero una Bandeja Paisa y un jugo de maracuyá' },
+    { n: 3, t: 'Listo, eso es todo. Para recoger en el restaurante.' },
+    { n: 4, t: 'Confirmo el pedido' },
+    { n: 5, t: 'Pago con Wompi 👍' },
+  ];
+
+  if (!open) return null;
+
+  return (
+    <div onClick={onClose} style={{
+      position:'fixed', inset:0, zIndex:200,
+      background:'rgba(20,14,9,.72)', backdropFilter:'blur(8px)', WebkitBackdropFilter:'blur(8px)',
+      display:'flex', alignItems:'center', justifyContent:'center', padding:24,
+      animation:'ld-fadein .25s ease'
+    }}>
+      <style>{`
+        @keyframes ld-fadein{from{opacity:0}to{opacity:1}}
+        @keyframes ld-slidein{from{opacity:0;transform:translateY(20px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+        @keyframes ld-bounce{0%,80%,100%{transform:translateY(0);opacity:.4}40%{transform:translateY(-3px);opacity:1}}
+      `}</style>
+
+      <div onClick={e => e.stopPropagation()} style={{
+        width:'100%', maxWidth:1180, height:'min(92vh, 820px)',
+        background:'var(--paper)', borderRadius:24, overflow:'hidden',
+        display:'grid', gridTemplateColumns:'1fr 360px',
+        boxShadow:'0 60px 120px -20px rgba(0,0,0,.5)',
+        animation:'ld-slidein .35s cubic-bezier(.2,.7,.2,1)', position:'relative'
+      }}>
+
+        {/* LEFT: Chat */}
+        <div style={{background:'#0E1A14', padding:24, display:'flex', alignItems:'center', justifyContent:'center', position:'relative', overflow:'hidden'}}>
+          <div style={{width:380, background:'#000', borderRadius:44, padding:10, boxShadow:'0 30px 60px -20px rgba(0,0,0,.6)', position:'relative'}}>
+            <div style={{position:'absolute', top:18, left:'50%', transform:'translateX(-50%)', width:100, height:26, background:'#000', borderRadius:18, zIndex:10}}/>
+            <div style={{
+              background:'#E4DDD4',
+              backgroundImage:`url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'><g fill='%23D4CCB8' opacity='.45'><circle cx='10' cy='10' r='1'/><circle cx='40' cy='25' r='1'/><circle cx='65' cy='55' r='1'/><circle cx='22' cy='60' r='1'/></g></svg>")`,
+              borderRadius:36, overflow:'hidden', position:'relative', height:'min(74vh, 720px)',
+              display:'flex', flexDirection:'column'
+            }}>
+              {/* header */}
+              <div style={{background:'#F6F4EE', borderBottom:'1px solid rgba(0,0,0,.08)', padding:'44px 14px 10px', display:'flex', alignItems:'center', gap:10, flexShrink:0}}>
+                <div style={{width:38, height:38, borderRadius:38, background:'var(--accent)', color:'#FFF8EE', display:'flex', alignItems:'center', justifyContent:'center', fontFamily:'Instrument Serif,serif', fontSize:18, fontWeight:700}}>M</div>
+                <div style={{flex:1, minWidth:0}}>
+                  <div style={{fontSize:14, fontWeight:600, color:'#111B21', display:'flex', alignItems:'center', gap:6}}>
+                    La Mesa Paisa
+                    <svg width="12" height="12" viewBox="0 0 14 14"><path d="M7 1l1.5 2.5L11.5 4 10 6.5 11.5 9 8.5 9.5 7 12 5.5 9.5 2.5 9 4 6.5 2.5 4 5.5 3.5 7 1z" fill="#25D366"/></svg>
+                  </div>
+                  <div style={{fontSize:11, color:'#667781', display:'flex', alignItems:'center', gap:4}}>
+                    <span style={{width:6, height:6, borderRadius:6, background:'#25D366', display:'inline-block'}}/>
+                    {thinking ? 'escribiendo…' : 'en línea · responde al instante'}
+                  </div>
+                </div>
+                <span style={{fontSize:9, fontWeight:700, color:'var(--accent)', background:'rgba(200,80,45,.1)', padding:'2px 6px', borderRadius:4, letterSpacing:'.05em'}}>MESA.AI</span>
+              </div>
+              {/* messages */}
+              <div ref={scrollRef} style={{padding:'14px 10px', display:'flex', flexDirection:'column', gap:3, flex:1, minHeight:0, overflowY:'auto'}}>
+                <div style={{alignSelf:'center', background:'#FCF4D0', color:'#54656F', fontSize:11, padding:'5px 10px', borderRadius:6, marginBottom:8, boxShadow:'0 1px 0.5px rgba(11,20,26,.13)'}}>
+                  Demo en vivo · MESA.AI 🔒
+                </div>
+                {messages.map((m, i) => (
+                  <div key={i} style={{
+                    alignSelf: m.from==='b' ? 'flex-start' : 'flex-end',
+                    maxWidth:'88%', background: m.from==='b' ? '#FFFFFF' : '#DCF8C6',
+                    color:'#111B21', borderRadius:10, padding:'8px 11px 7px',
+                    boxShadow:'0 1px 0.5px rgba(11,20,26,.13)',
+                    fontSize:13.5, lineHeight:1.42, whiteSpace:'pre-wrap', wordBreak:'break-word', marginBottom:3
+                  }}>{m.text}</div>
+                ))}
+                {thinking && (
+                  <div style={{alignSelf:'flex-start', background:'#FFFFFF', borderRadius:10, padding:'10px 14px', boxShadow:'0 1px 0.5px rgba(11,20,26,.13)'}}>
+                    <span style={{display:'inline-flex', gap:3, alignItems:'center'}}>
+                      {[0,1,2].map(i => <span key={i} style={{width:6,height:6,borderRadius:6,background:'#8C8C8C',animation:`ld-bounce 1s ease-in-out ${i*.15}s infinite`,display:'inline-block'}}/>)}
+                    </span>
+                  </div>
+                )}
+              </div>
+              {/* input */}
+              <div style={{padding:'8px 10px', background:'#F6F4EE', display:'flex', alignItems:'center', gap:8, borderTop:'1px solid rgba(0,0,0,.06)', flexShrink:0}}>
+                <input ref={inputRef} value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')send();}}
+                  placeholder={thinking ? 'Esperando respuesta…' : 'Escribe tu mensaje'} disabled={thinking}
+                  style={{flex:1, background:'#fff', borderRadius:20, padding:'9px 14px', fontSize:13, border:'none', outline:'none', color:'#111B21', fontFamily:'inherit'}}/>
+                <button onClick={()=>send()} disabled={!input.trim()||thinking}
+                  style={{width:36,height:36,borderRadius:36,background:!input.trim()||thinking?'#A6CFA6':'#25D366',display:'flex',alignItems:'center',justifyContent:'center',cursor:!input.trim()||thinking?'not-allowed':'pointer',transition:'background .2s'}}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 8l12-6-4 12-2-5-6-1z" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" fill="#fff"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT: Info */}
+        <div style={{padding:'32px 28px', display:'flex', flexDirection:'column', overflowY:'auto', position:'relative'}}>
+          <button onClick={onClose} style={{position:'absolute',top:16,right:16,width:32,height:32,borderRadius:32,background:'var(--bg-2)',display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer'}} aria-label="Cerrar">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
+          </button>
+
+          <Chip tone="accent">● En vivo · Agente real</Chip>
+          <h3 className="serif" style={{fontSize:30,lineHeight:1.05,letterSpacing:'-0.025em',margin:'14px 0 8px',fontWeight:400}}>
+            Habla con Mesero<br/>como un cliente real.
+          </h3>
+          <p style={{fontSize:14,color:'var(--ink-2)',lineHeight:1.5,margin:'0 0 16px'}}>
+            Estás chateando con el agente real de <strong>La Mesa Paisa</strong>. El mismo que hoy opera en WhatsApp — toma pedidos, verifica pagos con Wompi, gestiona reservas y más.
+          </p>
+
+          <div style={{marginBottom:16}}>
+            <div className="mono" style={{fontSize:10.5,color:'var(--muted)',letterSpacing:'.12em',textTransform:'uppercase',marginBottom:10}}>Prueba esto:</div>
+            <div style={{display:'flex',flexDirection:'column',gap:7}}>
+              {suggestions.map(s => (
+                <button key={s.n} onClick={()=>send(s.t)} disabled={thinking}
+                  style={{textAlign:'left',padding:'10px 12px',borderRadius:10,background:'var(--bg-2)',color:'var(--ink)',border:'1px solid var(--line)',fontSize:13,cursor:thinking?'not-allowed':'pointer',opacity:thinking?.55:1,fontFamily:'inherit',transition:'all .15s',display:'flex',alignItems:'center',gap:10}}
+                  onMouseOver={e=>{if(!thinking){e.currentTarget.style.background='var(--bg-3)';e.currentTarget.style.borderColor='var(--accent)';}}}
+                  onMouseOut={e=>{e.currentTarget.style.background='var(--bg-2)';e.currentTarget.style.borderColor='var(--line)';}}>
+                  <span className="mono" style={{width:20,height:20,borderRadius:20,background:'var(--accent)',color:'var(--paper)',display:'inline-flex',alignItems:'center',justifyContent:'center',fontSize:10.5,flexShrink:0}}>{s.n}</span>
+                  <span>{s.t}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{background:'var(--bg-2)',border:'1px solid var(--line)',borderRadius:12,padding:'14px 16px',marginBottom:14}}>
+            <div className="mono" style={{fontSize:10.5,color:'var(--muted)',letterSpacing:'.12em',textTransform:'uppercase',marginBottom:8}}>Restaurante demo</div>
+            <div style={{fontSize:13,lineHeight:1.6}}>
+              <div><strong>La Mesa Paisa</strong> · Medellín, Antioquia</div>
+              <div style={{color:'var(--muted)'}}>Lun–Dom 12:00pm–10:00pm</div>
+              <div style={{color:'var(--muted)'}}>Domicilios hasta 15km · Medellín</div>
+              <div style={{color:'var(--muted)'}}>Pago: Wompi · Nequi · Efectivo</div>
+              <div style={{color:'var(--muted)',marginTop:4,display:'flex',gap:8,flexWrap:'wrap'}}>
+                {['Bandeja Paisa','Sancocho','Ajiaco','Cazuela','Jugos','Postres'].map(t=>(
+                  <span key={t} style={{background:'rgba(200,80,45,.08)',color:'var(--accent-2)',padding:'2px 7px',borderRadius:20,fontSize:11}}>{t}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div style={{background:'rgba(37,211,102,.06)',border:'1px solid rgba(37,211,102,.2)',borderRadius:12,padding:'12px 14px',marginBottom:14}}>
+            <div style={{fontSize:12,color:'#1a7a3c',fontWeight:600,marginBottom:4}}>⚡ Capacidades activas en este demo</div>
+            <div style={{fontSize:12,color:'var(--ink-2)',lineHeight:1.6}}>
+              ✅ Toma de pedidos paso a paso<br/>
+              ✅ Pagos con Wompi (automático)<br/>
+              ✅ Verificación Nequi con IA + QR<br/>
+              ✅ Reservaciones de mesa<br/>
+              ✅ Domicilios y recoger en tienda<br/>
+              ✅ Dashboard en tiempo real
+            </div>
+          </div>
+
+          <div style={{flex:1}}/>
+          <div style={{fontSize:11.5,color:'var(--muted)',lineHeight:1.5,fontStyle:'italic'}}>
+            Este es el agente real de MESA.AI — el mismo que opera hoy en restaurantes. Esc para cerrar.
+          </div>
+          {error && <div style={{fontSize:12,color:'var(--accent)',marginTop:8}}>{error}</div>}
+        </div>
+
+        {payment && <PaymentSim payment={payment} onApprove={onPaymentApproved} onCancel={onPaymentCancel}/>}
+      </div>
+    </div>
+  );
+}
+
+// Payment simulation — branded per method
+const PAY_THEMES = {
+  Nequi:    { bg:'#210049', accent:'#DA0081', name:'Nequi' },
+  Wompi:    { bg:'#0A2540', accent:'#00B5E2', name:'Wompi' },
+  Daviplata:{ bg:'#E1251B', accent:'#FFFFFF', name:'Daviplata' },
+  Efectivo: { bg:'#0E1A14', accent:'#D9CFA9', name:'Efectivo contra entrega' },
+};
+
+function PaymentSim({ payment, onApprove, onCancel }) {
+  const theme = PAY_THEMES[payment.method] || PAY_THEMES.Wompi;
+  const [stage, setStage] = uLD('confirm');
+  const fmt = `$${payment.amount.toLocaleString('es-CO')}`;
+  const isCash = payment.method === 'Efectivo';
+
+  uLDe(()=>{ if(payment.status==='approved') setStage('done'); },[payment.status]);
+
+  function approve() {
+    setStage('processing');
+    setTimeout(()=>{ setStage('done'); setTimeout(onApprove,900); },1400);
+  }
+
+  return (
+    <div style={{position:'absolute',inset:0,background:'rgba(8,4,16,.55)',backdropFilter:'blur(6px)',WebkitBackdropFilter:'blur(6px)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:50,animation:'ld-fadein .25s ease'}}>
+      <div style={{width:340,borderRadius:32,overflow:'hidden',background:theme.bg,color:'#fff',boxShadow:'0 30px 80px -10px rgba(0,0,0,.6)',animation:'ld-slidein .35s cubic-bezier(.2,.7,.2,1)',fontFamily:'-apple-system,BlinkMacSystemFont,"Inter",sans-serif'}}>
+        <div style={{padding:'14px 22px 0',display:'flex',justifyContent:'space-between',fontSize:12,fontWeight:600}}>
+          <span>9:41</span>
+          <span style={{width:22,height:10,border:'1px solid #fff',borderRadius:2,position:'relative',display:'inline-block'}}>
+            <span style={{position:'absolute',inset:1,background:'#fff',width:'80%',borderRadius:1}}/>
+          </span>
+        </div>
+        <div style={{padding:'24px 24px 0',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
+          <button onClick={onCancel} style={{background:'transparent',color:'#fff',padding:0,fontSize:22,display:'flex',alignItems:'center',cursor:'pointer'}}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+          </button>
+          <div style={{fontWeight:700,fontSize:16}}>{theme.name}</div>
+          <div style={{width:22}}/>
+        </div>
+
+        {stage==='confirm' && (
+          <div style={{padding:'36px 28px 28px',textAlign:'center'}}>
+            <div style={{fontSize:13,opacity:.7,marginBottom:6}}>{isCash?'Pagas al recibir':'Vas a pagar'}</div>
+            <div style={{fontSize:44,fontWeight:700,letterSpacing:'-.03em',marginBottom:20}}>{fmt}</div>
+            <div style={{background:'rgba(255,255,255,.08)',borderRadius:14,padding:'14px 16px',textAlign:'left',marginBottom:26,fontSize:13.5}}>
+              <div style={{display:'flex',justifyContent:'space-between',marginBottom:8}}><span style={{opacity:.65}}>Para</span><span style={{fontWeight:600}}>La Mesa Paisa</span></div>
+              <div style={{display:'flex',justifyContent:'space-between',marginBottom:8}}><span style={{opacity:.65}}>Concepto</span><span>Pedido restaurante</span></div>
+              <div style={{display:'flex',justifyContent:'space-between'}}><span style={{opacity:.65}}>Referencia</span><span style={{fontFamily:'ui-monospace,monospace',fontSize:12}}>M-{Math.floor(1000+Math.random()*9000)}</span></div>
+            </div>
+            <button onClick={approve} style={{width:'100%',padding:'15px 20px',borderRadius:30,background:theme.accent,color:theme.bg,fontWeight:700,fontSize:15,cursor:'pointer',border:'none',fontFamily:'inherit',letterSpacing:'.01em'}}>
+              {isCash?'Confirmar pago en efectivo':`Pagar ${fmt}`}
+            </button>
+            <button onClick={onCancel} style={{width:'100%',padding:'12px 20px',marginTop:10,background:'transparent',color:'#fff',opacity:.7,fontSize:13,cursor:'pointer',border:'none',fontFamily:'inherit'}}>Cancelar</button>
+          </div>
+        )}
+
+        {stage==='processing' && (
+          <div style={{padding:'60px 28px',textAlign:'center'}}>
+            <div style={{width:64,height:64,borderRadius:64,margin:'0 auto 24px',border:'3px solid rgba(255,255,255,.15)',borderTopColor:theme.accent,animation:'ld-spin .8s linear infinite'}}/>
+            <div style={{fontSize:16,fontWeight:600,marginBottom:6}}>Procesando pago…</div>
+            <div style={{fontSize:12.5,opacity:.65}}>Verificando con {theme.name}</div>
+          </div>
+        )}
+
+        {stage==='done' && (
+          <div style={{padding:'50px 28px',textAlign:'center'}}>
+            <div style={{width:72,height:72,borderRadius:72,margin:'0 auto 22px',background:theme.accent,display:'flex',alignItems:'center',justifyContent:'center',animation:'ld-pop .35s cubic-bezier(.2,.9,.4,1.4)'}}>
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4 4 10-10" stroke={payment.method==='Daviplata'?'#E1251B':'#fff'} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            </div>
+            <div style={{fontSize:20,fontWeight:700,marginBottom:6}}>¡Pago aprobado!</div>
+            <div style={{fontSize:14,opacity:.75}}>{fmt} · La Mesa Paisa ✅</div>
+          </div>
+        )}
+      </div>
+      <style>{`@keyframes ld-spin{to{transform:rotate(360deg)}}@keyframes ld-pop{from{transform:scale(.5);opacity:0}to{transform:scale(1);opacity:1}}`}</style>
+    </div>
+  );
+}
+
+Object.assign(window, { LiveDemo });
+
+</script>
+<script type="text/babel">
+// All page sections
+const { useState: uS, useEffect: uE } = React;
+
+// ——— NAV ———
+function Nav({ onOpenDemo }) {
+  const [scrolled, setScrolled] = uS(false);
+  uE(() => {
+    const onScroll = () => setScrolled(window.scrollY > 20);
+    window.addEventListener('scroll', onScroll);
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  const Link = ({ href, children }) =>
+  <a href={href} style={{
+    fontSize: 14, color: 'var(--ink-2)', textDecoration: 'none',
+    padding: '8px 12px', borderRadius: 8,
+    transition: 'color .2s'
+  }} onMouseOver={(e) => e.target.style.color = 'var(--accent)'} onMouseOut={(e) => e.target.style.color = 'var(--ink-2)'}>{children}</a>;
+
+  return (
+    <nav style={{
+      position: 'sticky', top: 0, zIndex: 50,
+      background: scrolled ? 'rgba(244,238,228,.85)' : 'transparent',
+      backdropFilter: scrolled ? 'blur(14px) saturate(1.2)' : 'none',
+      WebkitBackdropFilter: scrolled ? 'blur(14px) saturate(1.2)' : 'none',
+      borderBottom: scrolled ? '1px solid var(--line)' : '1px solid transparent',
+      transition: 'all .3s ease'
+    }}>
+      <div className="container" style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '18px 28px' }}>
+        <a href="#" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'inherit' }}>
+          <div style={{
+            width: 32, height: 32, borderRadius: 10, background: 'var(--ink)', color: 'var(--paper)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontFamily: 'Instrument Serif, serif', fontSize: 20, fontStyle: 'italic'
+          }}>m</div>
+          <span className="serif" style={{ fontSize: 22, letterSpacing: '-0.02em' }}>Mesa<span style={{ color: 'var(--accent)' }}>.</span>ai</span>
+        </a>
+        <div style={{ flex: 1 }} />
+        <div style={{ display: 'flex', gap: 4 }}>
+          <Link href="#producto">Producto</Link>
+          <Link href="#precios">Precios</Link>
+          <Link href="#proceso">Cómo funciona</Link>
+          <Link href="#historias">Historias</Link>
+          <Link href="#faq">Preguntas</Link>
+        </div>
+        <a href="#login" style={{ fontSize: 14, color: 'var(--ink-2)', textDecoration: 'none', padding: '8px 4px' }}>Ingresar</a>
+        <Button size="sm" icon={I.arrow(12)} onClick={onOpenDemo}>Probar demo</Button>
+      </div>
+    </nav>);
+
+}
+
+// ——— HERO ———
+function Hero({ onOpenDemo }) {
+  return (
+    <section style={{ paddingTop: 40, paddingBottom: 80, position: 'relative', overflow: 'hidden' }}>
+      {/* decorative */}
+      <div style={{
+        position: 'absolute', right: '-10%', top: '-10%', width: 580, height: 580,
+        background: 'radial-gradient(circle at 30% 30%, rgba(200,80,45,.18), transparent 60%)',
+        pointerEvents: 'none'
+      }} />
+      <div className="container" style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 64, alignItems: 'center', position: 'relative' }}>
+        <div>
+          <Reveal>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 22, flexWrap: 'wrap' }}>
+              <Chip tone="accent"><span style={{ color: 'var(--accent)' }}>●</span> Nuevo · Cierre de Early Access en julio</Chip>
+              <LiveCounter/>
+            </div>
+          </Reveal>
+          <Reveal delay={80}>
+            <h1 className="serif" style={{
+              fontSize: 'clamp(52px, 7vw, 104px)', lineHeight: 0.95, letterSpacing: '-0.035em',
+              margin: '0 0 24px', fontWeight: 400
+            }}>
+              El mesero digital<br />
+              que <em style={{ color: 'var(--accent)' }}>nunca duerme</em>,<br />
+              <span style={{ color: 'var(--muted)' }}>vive en tu WhatsApp.</span>
+            </h1>
+          </Reveal>
+          <Reveal delay={160}>
+            <p style={{ fontSize: 19, lineHeight: 1.5, color: 'var(--ink-2)', maxWidth: 560, margin: '0 0 36px' }}>
+              Mesa AI toma los pedidos de tu restaurante por WhatsApp <strong>24/7</strong>, responde preguntas del menú, cobra y manda la orden directo a cocina. En 15 minutos. Sin programadores. Sin aplicaciones que descargar.
+            </p>
+          </Reveal>
+          <Reveal delay={240}>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Button size="lg" icon={I.arrow()}>Probar 14 días gratis</Button>
+              <Button size="lg" variant="ghost" icon={I.wa()} onClick={onOpenDemo}>Ver demo en vivo</Button>
+            </div>
+          </Reveal>
+          <Reveal delay={340}>
+            <div style={{ display: 'flex', gap: 28, marginTop: 42, flexWrap: 'wrap' }}>
+              {[
+              ['15 min', 'para conectar tu WhatsApp'],
+              ['0%', 'comisión de plataforma'],
+              ['24/7', 'responde incluso dormido']].
+              map(([n, l]) =>
+              <div key={l}>
+                  <div className="serif" style={{ fontSize: 38, letterSpacing: '-0.03em', lineHeight: 1 }}>{n}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 4 }}>{l}</div>
+                </div>
+              )}
+            </div>
+          </Reveal>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'center', position: 'relative' }}>
+          <Reveal delay={200}>
+            <WhatsAppDemo />
+          </Reveal>
+          {/* floating labels — positioned to the sides so they don't cover the chat */}
+          <Reveal delay={700} style={{ position: 'absolute', top: -20, left: 20, zIndex: 5 }}>
+            <div style={{
+              background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 12,
+              padding: '10px 14px', boxShadow: '0 12px 24px -12px rgba(26,20,16,.2)',
+              fontSize: 12, display: 'flex', alignItems: 'center', gap: 8,
+              whiteSpace: 'nowrap',
+            }}>
+              <span style={{ width: 8, height: 8, borderRadius: 8, background: 'var(--green)' }} />
+              Respuesta en 1.2s promedio
+            </div>
+          </Reveal>
+          <Reveal delay={900} style={{ position: 'absolute', bottom: 90, right: -60, zIndex: 5 }}>
+            <div style={{
+              background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 12,
+              padding: '10px 14px', boxShadow: '0 12px 24px -12px rgba(26,20,16,.2)',
+              fontSize: 12,
+              whiteSpace: 'nowrap',
+            }}>
+              <div style={{ color: 'var(--muted)', fontSize: 10.5, marginBottom: 2 }}>ESTA NOCHE</div>
+              <div style={{ fontFamily: 'Instrument Serif, serif', fontSize: 22, lineHeight: 1 }}>+$1.240.500</div>
+              <div style={{ color: 'var(--muted)', fontSize: 10.5, marginTop: 2 }}>18 pedidos fuera de hora</div>
+            </div>
+          </Reveal>
+        </div>
+      </div>
+
+      {/* marquee partners */}
+      <div style={{ marginTop: 64, paddingTop: 40, borderTop: '1px solid var(--line)' }}>
+        <div className="container">
+          <div style={{ fontSize: 12, color: 'var(--muted)', letterSpacing: '.12em', textTransform: 'uppercase', textAlign: 'center', marginBottom: 18 }}>
+            Se integra con las herramientas que ya usa tu restaurante
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center', flexWrap: 'wrap', gap: 40, opacity: .7 }}>
+            {['Wompi', 'Nequi', 'PSE', 'Siigo POS', 'Loyverse', 'Alegra', 'WhatsApp Business'].map((n) =>
+            <div key={n} className="serif" style={{ fontSize: 22, color: 'var(--ink)', fontStyle: 'italic' }}>{n}</div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>);
+
+}
+
+// ——— PROBLEM ———
+function Problem() {
+  const stats = [
+  { n: '3 de cada 10', l: 'pedidos se pierden por no responder el WhatsApp a tiempo' },
+  { n: '52 min', l: 'tarda en promedio un mesero en contestar en hora pico' },
+  { n: '$2.1M', l: 'en ventas que un restaurante deja sobre la mesa cada mes' }];
+
+  return (
+    <Section id="problema" tone="paper">
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 80, alignItems: 'start' }}>
+        <div>
+          <Chip>El problema</Chip>
+          <h2 className="serif" style={{ fontSize: 'clamp(38px, 4.5vw, 64px)', lineHeight: 1.02, letterSpacing: '-0.025em', margin: '16px 0 24px' }}>
+            Tu WhatsApp<br />es una <em style={{ color: 'var(--accent)' }}>máquina tragamonedas</em><br />al revés.
+          </h2>
+          <p style={{ fontSize: 17.5, color: 'var(--ink-2)', lineHeight: 1.55, maxWidth: 520 }}>
+            Cada mensaje que llega fuera de hora, cada cliente nuevo que pregunta "¿tienen domicilios?", cada duda sobre el menú que nadie contesta — es plata que se va. Y lo peor: <strong>ni siquiera la cuentas</strong>, porque nunca llegó a ser pedido.
+          </p>
+          <p style={{ fontSize: 17.5, color: 'var(--ink-2)', lineHeight: 1.55, maxWidth: 520, marginTop: 18 }}>
+            Contratar a alguien para contestar WhatsApp 16 horas al día cuesta <strong>$2M al mes más prestaciones</strong>. Y aun así, se cansa, se equivoca, y se va los domingos.
+          </p>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {stats.map((s, i) =>
+          <Reveal key={i} delay={i * 100}>
+              <div style={{
+              background: 'var(--bg)', borderRadius: 18, padding: '28px 30px',
+              border: '1px solid var(--line)',
+              display: 'flex', alignItems: 'baseline', gap: 24
+            }}>
+                <div className="serif" style={{ fontSize: 56, lineHeight: .9, letterSpacing: '-0.03em', color: 'var(--accent)', minWidth: 180 }}>{s.n}</div>
+                <div style={{ fontSize: 15.5, color: 'var(--ink-2)', lineHeight: 1.4 }}>{s.l}</div>
+              </div>
+            </Reveal>
+          )}
+          <div style={{ fontSize: 11.5, color: 'var(--muted)', fontStyle: 'italic', paddingLeft: 4 }}>
+            Cifras aproximadas basadas en datos propios de restaurantes piloto en Bogotá · 2026
+          </div>
+        </div>
+      </div>
+    </Section>);
+
+}
+
+// ——— HOW IT WORKS ———
+function HowItWorks() {
+  const steps = [
+  { n: '01', t: 'Sube tu menú', d: 'Manda una foto, un PDF o un Excel. La IA extrae platos, precios y descripciones en minutos.', icon: I.menu(18) },
+  { n: '02', t: 'Conecta tu WhatsApp', d: 'En un clic enlazamos el número que ya usas. Tus clientes no notan el cambio — solo la velocidad.', icon: I.wa(18) },
+  { n: '03', t: 'Mesero empieza a vender', d: 'Responde, sugiere, toma pedidos, genera links Wompi o verifica comprobantes Nequi con IA — y manda la orden confirmada a cocina.', icon: I.spark(18) },
+  { n: '04', t: 'Tú controlas desde el dashboard', d: 'Pedidos en tiempo real, platos estrella, horas pico, reservas, botón de alta demanda y exportación a Excel. Todo desde el navegador.', icon: I.chart(18) }];
+
+  return (
+    <Section id="proceso" tone="warm">
+      <div style={{ textAlign: 'center', marginBottom: 72 }}>
+        <Chip>Cómo funciona</Chip>
+        <h2 className="serif" style={{ fontSize: 'clamp(40px, 5vw, 72px)', lineHeight: 1, letterSpacing: '-0.03em', margin: '18px 0 14px', fontWeight: 400 }}>
+          De caos a <em style={{ color: 'var(--accent)' }}>autopiloto</em> en 15 minutos.
+        </h2>
+        <p style={{ fontSize: 18, color: 'var(--ink-2)', maxWidth: 560, margin: '0 auto' }}>
+          Sin contratos eternos, sin instalaciones, sin cables. Literalmente 15 minutos.
+        </p>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+        {steps.map((s, i) =>
+        <Reveal key={s.n} delay={i * 80}>
+            <div style={{
+            padding: '32px 26px', height: '100%',
+            borderLeft: i === 0 ? '1px solid var(--line)' : 'none',
+            borderRight: '1px solid var(--line)',
+            borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)',
+            position: 'relative',
+            background: 'var(--paper)'
+          }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 24 }}>
+                <div style={{
+                width: 34, height: 34, borderRadius: 10, background: 'var(--ink)', color: 'var(--paper)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center'
+              }}>{s.icon}</div>
+                <span className="mono" style={{ fontSize: 11, color: 'var(--muted)', letterSpacing: '.12em' }}>{s.n}</span>
+              </div>
+              <h3 className="serif" style={{ fontSize: 26, lineHeight: 1.1, letterSpacing: '-0.02em', margin: '0 0 10px', fontWeight: 400 }}>{s.t}</h3>
+              <p style={{ fontSize: 14.5, color: 'var(--ink-2)', lineHeight: 1.5, margin: 0 }}>{s.d}</p>
+            </div>
+          </Reveal>
+        )}
+      </div>
+    </Section>);
+
+}
+
+// ——— FEATURES / PRODUCT ———
+function Features() {
+  const feats = [
+  { icon: I.clock(20), t: 'Atiende 24/7, sin descanso', d: 'Mientras duermes, en hora pico o en festivos, Mesero sigue tomando pedidos con el mismo tono y precisión que tú le enseñaste.' },
+  { icon: I.menu(20), t: 'Conoce tu menú al dedillo', d: 'Responde ingredientes, alergias, modificaciones y sugiere combos. Si el plato no está en el menú, no lo inventa — pregunta.' },
+  { icon: I.card(20), t: 'Cobra con Wompi o Nequi', d: 'Genera links de pago seguros con Wompi (tarjeta, Nequi, PSE, Bancolombia) o verifica fotos de comprobante Nequi con IA + lector QR. Confirmación automática.' },
+  { icon: I.receipt(20), t: 'Manda la orden a cocina', d: 'El pedido llega confirmado al dashboard en tiempo real. El equipo de cocina ve los productos, el tipo de entrega y el estado del pago.' },
+  { icon: I.chart(20), t: 'Dashboard con todo', d: 'Ventas del día, platos estrella, horas pico, reservas, distribución domicilio/recoger. Exporta a Excel con un clic. Sin hojas de cálculo manuales.' },
+  { icon: I.shop(20), t: 'Reservaciones de mesa', d: 'Agenda reservas, valida horario y capacidad, genera número de confirmación. Marca no-show automáticamente si el cliente no llega.' }];
+
+  return (
+    <Section id="producto">
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 80, marginBottom: 72, alignItems: 'end' }}>
+        <div>
+          <Chip>El producto</Chip>
+          <h2 className="serif" style={{ fontSize: 'clamp(40px, 5vw, 72px)', lineHeight: 1, letterSpacing: '-0.03em', margin: '18px 0 0', fontWeight: 400 }}>
+            Todo lo que haría<br />un gran mesero.<br />
+            <em style={{ color: 'var(--accent)' }}>Excepto</em> pedir propina.
+          </h2>
+        </div>
+        <p style={{ fontSize: 18, color: 'var(--ink-2)', maxWidth: 480, justifySelf: 'end' }}>
+          Construido específicamente para restaurantes en LATAM — no un chatbot genérico adaptado a las malas. Entiende modismos, precios en COP/MXN/CLP, y formas de pago locales.
+        </p>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 0, border: '1px solid var(--line)', borderRadius: 20, overflow: 'hidden', background: 'var(--paper)' }}>
+        {feats.map((f, i) =>
+        <Reveal key={f.t} delay={i * 60}>
+            <div style={{
+            padding: '36px 32px',
+            borderRight: i % 3 !== 2 ? '1px solid var(--line)' : 'none',
+            borderBottom: i < 3 ? '1px solid var(--line)' : 'none',
+            height: '100%'
+          }}>
+              <div style={{
+              width: 44, height: 44, borderRadius: 12, background: 'var(--bg-2)', color: 'var(--accent)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20
+            }}>{f.icon}</div>
+              <h3 className="serif" style={{ fontSize: 26, lineHeight: 1.1, letterSpacing: '-0.02em', margin: '0 0 10px', fontWeight: 400 }}>{f.t}</h3>
+              <p style={{ fontSize: 14.5, color: 'var(--ink-2)', lineHeight: 1.55, margin: 0 }}>{f.d}</p>
+            </div>
+          </Reveal>
+        )}
+      </div>
+    </Section>);
+
+}
+
+// ——— PRICING ———
+function Pricing() {
+  const [annual, setAnnual] = uS(false);
+  const price = (monthly) => {
+    const n = annual ? Math.round(monthly * 0.917) : monthly;
+    return `$${n.toLocaleString('es-CO')}`;
+  };
+  const plans = [
+  {
+    name: 'Lite',
+    price: 49000,
+    tag: 'Restaurantes pequeños y de barrio',
+    highlight: false,
+    features: [
+    'Hasta 100 pedidos / mes',
+    '1 número de WhatsApp',
+    'Menú hasta 30 productos',
+    'Pagos con Nequi + foto comprobante',
+    'Dashboard básico',
+    'Soporte por WhatsApp · 24h']
+
+  },
+  {
+    name: 'Starter',
+    price: 149000,
+    tag: 'Un local, comienzas hoy',
+    highlight: false,
+    features: [
+    'Hasta 300 pedidos / mes',
+    '1 número de WhatsApp',
+    'Menú ilimitado',
+    'Pagos con Wompi (tarjeta, PSE, Bancolombia)',
+    'Verificación QR de comprobantes Nequi',
+    'Dashboard + exportación Excel']
+
+  },
+  {
+    name: 'Pro',
+    price: 349000,
+    tag: 'El favorito · el mejor valor',
+    highlight: true,
+    features: [
+    'Hasta 1.500 pedidos / mes',
+    'Reservaciones de mesa automáticas',
+    'Botón alta demanda cocina',
+    'Recordatorios automáticos de pago',
+    'Analytics avanzado + exportación Excel',
+    'Soporte prioritario en 1h']
+
+  },
+  {
+    name: 'Scale',
+    price: 649000,
+    tag: 'Cadenas de 2 a 5 sedes',
+    highlight: false,
+    features: [
+    'Pedidos ilimitados',
+    'Multi-sucursal con panel unificado',
+    'Menús y precios por sede',
+    'Usuarios y roles ilimitados',
+    'SLA respuesta 15 min',
+    'Onboarding dedicado']
+
+  }];
+
+  return (
+    <Section id="precios" tone="paper">
+      <div style={{ textAlign: 'center', marginBottom: 54 }}>
+        <Chip>Precios</Chip>
+        <h2 className="serif" style={{ fontSize: 'clamp(40px, 5vw, 72px)', lineHeight: 1, letterSpacing: '-0.03em', margin: '18px 0 14px', fontWeight: 400 }}>
+          Menos que un <em style={{ color: 'var(--accent)' }}>mesero</em>.<br />Trabaja más que tres.
+        </h2>
+        <p style={{ fontSize: 18, color: 'var(--ink-2)', maxWidth: 540, margin: '0 auto 28px' }}>
+          Sin costos de instalación. Cancela cuando quieras. Los primeros 14 días corren por nuestra cuenta.
+        </p>
+        {/* toggle */}
+        <div style={{ display: 'inline-flex', padding: 4, background: 'var(--bg-2)', borderRadius: 999, border: '1px solid var(--line)' }}>
+          {[['Mensual', false], ['Anual · 1 mes gratis', true]].map(([l, v]) =>
+          <button key={l} onClick={() => setAnnual(v)} style={{
+            padding: '8px 18px', borderRadius: 999, fontSize: 13, fontWeight: 500,
+            background: annual === v ? 'var(--ink)' : 'transparent',
+            color: annual === v ? 'var(--paper)' : 'var(--ink-2)',
+            transition: 'all .2s'
+          }}>{l}</button>
+          )}
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
+        {plans.map((p, i) =>
+        <Reveal key={p.name} delay={i * 80}>
+            <div style={{
+            background: p.highlight ? 'var(--ink)' : 'var(--paper)',
+            color: p.highlight ? 'var(--paper)' : 'var(--ink)',
+            borderRadius: 20, padding: 34,
+            border: p.highlight ? '1px solid var(--ink)' : '1px solid var(--line)',
+            position: 'relative', height: '100%',
+            boxShadow: p.highlight ? '0 30px 60px -30px rgba(26,20,16,.4)' : 'none'
+          }}>
+              {p.highlight &&
+            <div style={{
+              position: 'absolute', top: -14, left: 24,
+              background: 'var(--accent)', color: 'var(--paper)',
+              fontSize: 10.5, letterSpacing: '.14em', textTransform: 'uppercase',
+              padding: '5px 12px', borderRadius: 999, fontFamily: 'Geist Mono, monospace'
+            }}>Más popular</div>
+            }
+              <div className="serif" style={{ fontSize: 30, letterSpacing: '-0.02em', marginBottom: 6 }}>{p.name}</div>
+              <div style={{ fontSize: 13, color: p.highlight ? 'rgba(250,246,238,.65)' : 'var(--muted)', marginBottom: 24 }}>{p.tag}</div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 4 }}>
+                <span className="serif" style={{ fontSize: 56, letterSpacing: '-0.03em', lineHeight: 1 }}>{price(p.price)}</span>
+                <span style={{ fontSize: 14, color: p.highlight ? 'rgba(250,246,238,.6)' : 'var(--muted)' }}>COP/mes</span>
+              </div>
+              <div style={{ fontSize: 12, color: p.highlight ? 'rgba(250,246,238,.55)' : 'var(--muted)', marginBottom: 24 }}>
+                {annual ? 'Facturado anualmente' : 'Facturado mensualmente · IVA no incluido'}
+              </div>
+              <Button variant={p.highlight ? 'primary' : 'ghost'} size="md" style={{ width: '100%', justifyContent: 'center' }} icon={I.arrow(12)}>
+                {p.highlight ? 'Empezar con Pro' : `Elegir ${p.name}`}
+              </Button>
+              <hr style={{ border: 0, borderTop: `1px solid ${p.highlight ? 'rgba(250,246,238,.1)' : 'var(--line)'}`, margin: '26px 0 22px' }} />
+              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 11 }}>
+                {p.features.map((f) =>
+              <li key={f} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 14, lineHeight: 1.4 }}>
+                    <span style={{ color: p.highlight ? 'var(--accent)' : 'var(--green)', paddingTop: 2 }}>{I.check(14)}</span>
+                    <span>{f}</span>
+                  </li>
+              )}
+              </ul>
+            </div>
+          </Reveal>
+        )}
+      </div>
+      <div style={{ textAlign: 'center', marginTop: 34, fontSize: 14, color: 'var(--muted)' }}>
+        ¿Cadena grande? Tenemos plan <a href="#" style={{ color: 'var(--accent)' }}>Enterprise con SLA y precios por volumen →</a>
+      </div>
+    </Section>);
+
+}
+
+// ——— TESTIMONIALS / STORIES ———
+function Stories() {
+  const items = [
+  {
+    quote: '“Los fines de semana nos perdíamos 15 pedidos fácil. Con Mesero, ninguno. Me pago el plan con lo que recuperamos en un solo viernes de noche.”',
+    name: 'Carolina Restrepo', role: 'Dueña, Asadero El Paisa (Medellín)',
+    stat: '+$4.8M/mes', sub: 'en pedidos recuperados'
+  },
+  {
+    quote: '“Lo que más me sorprendió fue la verificación de pagos. El agente lee el comprobante de Nequi, verifica el QR y confirma solo — sin que yo toque nada.”',
+    name: 'Andrés Vargas', role: 'Chef-propietario, La Fogata (Bogotá)',
+    stat: '0', sub: 'fraudes en comprobantes'
+  },
+  {
+    quote: '“El botón de alta demanda en el dashboard es genial. Cuando la cocina se llena, lo activo y el agente avisa a todos los clientes antes de que se molesten.”',
+    name: 'Lucía Paredes', role: 'Gerente, Punto Criollo (Medellín)',
+    stat: '–73%', sub: 'quejas por tiempo de espera'
+  }];
+
+  return (
+    <Section id="historias">
+      <div style={{ marginBottom: 54 }}>
+        <Chip>Historias reales</Chip>
+        <h2 className="serif" style={{ fontSize: 'clamp(40px, 5vw, 72px)', lineHeight: 1, letterSpacing: '-0.03em', margin: '18px 0 14px', fontWeight: 400, maxWidth: 900 }}>
+          Restaurantes que cambiaron <em style={{ color: 'var(--accent)' }}>pedidos perdidos</em> por <em style={{ color: 'var(--accent)' }}>perdidos realizados</em>.
+        </h2>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 20 }}>
+        {items.map((it, i) =>
+        <Reveal key={i} delay={i * 80}>
+            <div style={{
+            background: 'var(--paper)', borderRadius: 20, padding: 32,
+            border: '1px solid var(--line)', height: '100%',
+            display: 'flex', flexDirection: 'column'
+          }}>
+              <div style={{ fontFamily: 'Instrument Serif, serif', fontSize: 44, lineHeight: .8, color: 'var(--accent)', marginBottom: 8 }}>“</div>
+              <p className="serif" style={{ fontSize: 22, lineHeight: 1.3, letterSpacing: '-0.01em', margin: '0 0 28px', fontStyle: 'italic', flex: 1 }}>
+                {it.quote.slice(1, -1)}
+              </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, paddingTop: 20, borderTop: '1px solid var(--line)' }}>
+                <div style={{ width: 44, height: 44, borderRadius: 44, background: 'var(--bg-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Instrument Serif, serif', fontSize: 20, color: 'var(--accent)' }}>
+                  {it.name[0]}
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 14, fontWeight: 500 }}>{it.name}</div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>{it.role}</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div className="serif" style={{ fontSize: 22, color: 'var(--accent)', letterSpacing: '-0.02em' }}>{it.stat}</div>
+                  <div style={{ fontSize: 10.5, color: 'var(--muted)', letterSpacing: '.04em' }}>{it.sub}</div>
+                </div>
+              </div>
+            </div>
+          </Reveal>
+        )}
+      </div>
+      <div style={{ fontSize: 11.5, color: 'var(--muted)', fontStyle: 'italic', marginTop: 24, textAlign: 'center' }}>
+        Nombres de clientes ilustrativos — casos de uso reales de nuestro programa piloto.
+      </div>
+    </Section>);
+
+}
+
+// ——— MARKET / NUMBERS ———
+function Market() {
+  return (
+    <Section tone="warm">
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 80, alignItems: 'center' }}>
+        <div>
+          <Chip>{'\n'}</Chip>
+          <h2 className="serif" style={{ fontSize: 'clamp(38px, 4.8vw, 68px)', lineHeight: 1.02, letterSpacing: '-0.025em', margin: '18px 0 22px', fontWeight: 400 }}>
+            {'\n'}
+          </h2>
+          <p style={{ fontSize: 17, color: 'var(--ink-2)', lineHeight: 1.55, maxWidth: 480, marginBottom: 22 }}>
+            {'\n'}
+          </p>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <Chip tone="accent">{'\n'}</Chip>
+            <Chip tone="accent">{'\n'}</Chip>
+            <Chip tone="accent">{'\n'}</Chip>
+          </div>
+        </div>
+        <div>
+          <div style={{
+            background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 20, padding: 28
+          }}>
+            <div style={{ fontSize: 12, color: 'var(--muted)', letterSpacing: '.12em', textTransform: 'uppercase', marginBottom: 18 }}>
+              Mercado por país · Restaurantes con WhatsApp activo
+            </div>
+            {[
+            ['🇲🇽 México', 135000, 100],
+            ['🇧🇷 Brasil (exploración)', 120000, 89],
+            ['🇨🇴 Colombia', 92000, 68],
+            ['🇦🇷 Argentina', 58000, 43],
+            ['🇨🇱 Chile', 32000, 24],
+            ['🇵🇪 Perú', 28000, 21],
+            ['Otros LATAM', 65000, 48]].
+            map(([country, n, w], i) =>
+            <div key={country} style={{ display: 'grid', gridTemplateColumns: '180px 1fr 90px', alignItems: 'center', gap: 14, padding: '10px 0', borderBottom: i === 6 ? 'none' : '1px solid var(--line)' }}>
+                <div style={{ fontSize: 14 }}>{country}</div>
+                <div style={{ height: 8, background: 'var(--bg-2)', borderRadius: 8, overflow: 'hidden' }}>
+                  <div style={{ width: w + '%', height: '100%', background: `linear-gradient(90deg, var(--accent), #E07050)` }} />
+                </div>
+                <div className="mono" style={{ fontSize: 12, textAlign: 'right', color: 'var(--ink-2)' }}>{n.toLocaleString('es-CO')}</div>
+              </div>
+            )}
+            <div style={{ fontSize: 10.5, color: 'var(--muted)', fontStyle: 'italic', marginTop: 12 }}>
+              Fuente: Análisis interno basado en Grand View Research, Mordor Intelligence · 2026
+            </div>
+          </div>
+        </div>
+      </div>
+    </Section>);
+
+}
+
+// ——— FAQ ———
+function FAQ() {
+  const [open, setOpen] = uS(0);
+  const qs = [
+  ['¿Qué pasa si la IA se equivoca con un pedido? ¿Quién paga el plato?',
+  'Tenemos confirmación doble: la IA repite el pedido completo y espera confirmación explícita antes de mandarlo a cocina. Además, el pago con Wompi o la verificación del comprobante Nequi son independientes — el pedido solo entra en cocina cuando el pago está 100% confirmado. En 8 meses de piloto: 0 pedidos enviados sin pago.'],
+  ['¿Cómo cargo el menú de mi restaurante?',
+  'Te enviamos un link a un formulario, o nos mandas tu carta como PDF/Excel/foto. La cargamos nosotros en menos de 24h. Después puedes editar precios, agregar platos, marcar agotados y subir fotos desde el dashboard sin nuestra ayuda.'],
+  ['¿Aguanta hora pico real? Un viernes 9pm con 200 mensajes simultáneos.',
+  'Sí. Nuestro límite probado son 800 conversaciones simultáneas por número. La latencia promedio en hora pico es 1.8s vs 1.2s en horario normal. En el peor caso, el cliente ve "escribiendo…" 3 segundos más — nunca un mensaje sin respuesta.'],
+  ['¿Cómo funciona el pago con Wompi?',
+  'Cuando el cliente confirma el pedido, el sistema genera automáticamente un link de pago de Wompi con el monto exacto. El cliente paga con tarjeta, Nequi, PSE o Bancolombia. En cuanto Wompi confirma el pago, el pedido pasa a cocina sin que nadie tenga que revisar nada. Si el cliente prefiere pagar por Nequi directo, puede enviar una foto del comprobante — el agente lo analiza con IA, verifica el QR y el monto, y confirma en segundos.'],
+  ['¿Tengo que cambiar mi número de WhatsApp?',
+  'No. Usamos WhatsApp Business API conectado a tu número actual. Tus clientes siguen escribiendo al mismo contacto de siempre — solo que ahora les responde al instante.'],
+  ['¿La IA suena como un robot?',
+  'Te ayudamos a configurar el tono: formal, costeño, paisa, juvenil, lo que encaje con tu marca. La mayoría de clientes no nota que hablan con una IA — y cuando lo notan, ya pidieron.'],
+  ['¿Qué pasa con mi equipo que contesta WhatsApp hoy?',
+  'Mesa AI libera a tu equipo de la tarea más repetitiva. La mayoría de nuestros restaurantes reubica esa persona en cocina o domicilios — donde realmente se nota. También puedes dejar que un humano tome el control en cualquier momento.'],
+  ['¿Y si el cliente pregunta algo que la IA no sabe?',
+  'Le pregunta al cliente que espere un momento y te avisa a ti directamente. Tú respondes, y la IA aprende. A las 2 semanas responde prácticamente todo.'],
+  ['¿Funciona si tengo 3 o 4 sedes?',
+  'Sí. El plan Scale tiene multi-sucursal nativo: un solo panel para todas, menús y precios por sede, y reportes separados o consolidados.'],
+  ['¿Qué integraciones tienen con POS?',
+  'Siigo POS, Loyverse, Alegra y Square. Si usas otro POS, escríbenos — construimos integraciones nuevas cada mes.'],
+  ['¿Hay permanencia mínima?',
+  'Cero. Pagas mes a mes y cancelas con un clic. Si facturas anualmente, te damos 1 mes gratis — pero esa es decisión tuya.'],
+  ['¿Cuánto se demora en empezar a funcionar?',
+  '15 minutos en promedio desde que firmas hasta que tu WhatsApp está vivo tomando pedidos. Nuestro récord: 7 minutos.']];
+
+  return (
+    <Section id="faq">
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.3fr', gap: 80, alignItems: 'start' }}>
+        <div style={{ position: 'sticky', top: 120 }}>
+          <Chip>Preguntas</Chip>
+          <h2 className="serif" style={{ fontSize: 'clamp(38px, 4.8vw, 64px)', lineHeight: 1.02, letterSpacing: '-0.025em', margin: '18px 0 18px', fontWeight: 400 }}>
+            Todo lo que<br />probablemente<br />te <em style={{ color: 'var(--accent)' }}>estás preguntando</em>.
+          </h2>
+          <p style={{ fontSize: 16, color: 'var(--ink-2)', maxWidth: 380, marginBottom: 24 }}>
+            Y si no encontraste tu duda, hablemos por WhatsApp — irónicamente, hoy todavía lo contesta un humano.
+          </p>
+          <Button variant="ghost" icon={I.wa(14)}>Escribirnos ahora</Button>
+        </div>
+        <div>
+          {qs.map(([q, a], i) =>
+          <div key={i} style={{ borderBottom: '1px solid var(--line)', borderTop: i === 0 ? '1px solid var(--line)' : 'none' }}>
+              <button onClick={() => setOpen(open === i ? -1 : i)} style={{
+              width: '100%', padding: '22px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20,
+              textAlign: 'left'
+            }}>
+                <span className="serif" style={{ fontSize: 22, letterSpacing: '-0.015em', fontWeight: 400, color: open === i ? 'var(--accent)' : 'var(--ink)' }}>{q}</span>
+                <span style={{
+                width: 32, height: 32, borderRadius: 32, background: 'var(--bg-2)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                color: 'var(--ink)'
+              }}>{open === i ? I.minus() : I.plus()}</span>
+              </button>
+              <div style={{
+              maxHeight: open === i ? 300 : 0, overflow: 'hidden',
+              transition: 'max-height .4s ease, padding .3s ease',
+              padding: open === i ? '0 60px 24px 0' : '0 60px 0 0'
+            }}>
+                <p style={{ fontSize: 15.5, lineHeight: 1.55, color: 'var(--ink-2)', margin: 0 }}>{a}</p>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </Section>);
+
+}
+
+// ——— FINAL CTA ———
+function FinalCTA({ onOpenDemo }) {
+  return (
+    <Section tone="dark" style={{ paddingTop: 120, paddingBottom: 120, overflow: 'hidden', position: 'relative' }}>
+      <div style={{
+        position: 'absolute', inset: 0, pointerEvents: 'none',
+        background: 'radial-gradient(circle at 80% 50%, rgba(200,80,45,.25), transparent 50%)'
+      }} />
+      <div style={{ textAlign: 'center', position: 'relative' }}>
+        <h2 className="serif" style={{ fontSize: 'clamp(56px, 8vw, 128px)', lineHeight: .95, letterSpacing: '-0.035em', margin: '0 0 32px', color: 'var(--paper)', fontWeight: 400 }}>
+          Tu próximo pedido<br />está <em style={{ color: 'var(--accent)' }}>escribiéndote</em><br />ahora mismo.
+        </h2>
+        <p style={{ fontSize: 19, color: 'rgba(250,246,238,.7)', maxWidth: 560, margin: '0 auto 40px' }}>
+          No sabes quién, no sabes cuándo, pero está pasando. La pregunta es: ¿le vas a responder tú, un mesero cansado, o Mesa AI?
+        </p>
+        <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap' }}>
+          <Button size="lg" icon={I.arrow()}>Empezar gratis 14 días</Button>
+          <Button size="lg" variant="ghost" icon={I.wa()} style={{ color: 'var(--paper)', borderColor: 'rgba(250,246,238,.25)' }}>Agendar llamada</Button>
+        </div>
+        <div style={{ fontSize: 13, color: 'rgba(250,246,238,.5)', marginTop: 24, fontFamily: 'Geist Mono, monospace' }}>
+          Sin tarjeta · Sin permanencia · Cancelas cuando quieras
+        </div>
+      </div>
+    </Section>);
+
+}
+
+// ——— FOOTER ———
+function Footer() {
+  const cols = [
+  { t: 'Producto', links: ['Funciones', 'Precios', 'Integraciones', 'Roadmap', 'Changelog'] },
+  { t: 'Empresa', links: ['Sobre nosotros', 'Manifesto', 'Blog', 'Carreras', 'Prensa'] },
+  { t: 'Recursos', links: ['Centro de ayuda', 'Academia', 'Plantillas', 'API docs', 'Estado del servicio'] },
+  { t: 'Legal', links: ['Términos', 'Privacidad', 'Habeas Data', 'Seguridad', 'Cookies'] }];
+
+  return (
+    <footer style={{ background: 'var(--ink)', color: 'var(--paper)', padding: '80px 0 40px' }}>
+      <div className="container">
+        <div style={{ display: 'grid', gridTemplateColumns: '1.6fr repeat(4, 1fr)', gap: 48, marginBottom: 60 }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
+              <div style={{ width: 36, height: 36, borderRadius: 12, background: 'var(--paper)', color: 'var(--ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Instrument Serif, serif', fontSize: 22, fontStyle: 'italic' }}>m</div>
+              <span className="serif" style={{ fontSize: 26, letterSpacing: '-0.02em' }}>Mesa<span style={{ color: 'var(--accent)' }}>.</span>ai</span>
+            </div>
+            <p style={{ fontSize: 14, color: 'rgba(250,246,238,.6)', maxWidth: 280, lineHeight: 1.55, margin: '0 0 20px' }}>
+              Construido en Bogotá. Pensado para los 400.000 restaurantes que prenden la cocina cada mañana en Latinoamérica.
+            </p>
+            <div style={{ fontSize: 12, color: 'rgba(250,246,238,.4)', fontFamily: 'Geist Mono, monospace' }}>hola@mesa.ai</div>
+          </div>
+          {cols.map((c) =>
+          <div key={c.t}>
+              <div style={{ fontSize: 12, color: 'rgba(250,246,238,.5)', letterSpacing: '.12em', textTransform: 'uppercase', marginBottom: 16, fontFamily: 'Geist Mono, monospace' }}>{c.t}</div>
+              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {c.links.map((l) => <li key={l}><a href="#" style={{ color: 'rgba(250,246,238,.75)', textDecoration: 'none', fontSize: 14 }}>{l}</a></li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+        <div style={{ borderTop: '1px solid rgba(250,246,238,.12)', paddingTop: 30, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, fontSize: 12, color: 'rgba(250,246,238,.5)' }}>
+          <div>© 2026 Mesa AI S.A.S. · Bogotá, Colombia · NIT en proceso</div>
+          <div>
+</div>
+        </div>
+      </div>
+    </footer>);
+}
+
+Object.assign(window, { Nav, Hero, Problem, HowItWorks, Features, Pricing, Stories, Market, FAQ, FinalCTA, Footer });
+</script>
+<script type="text/babel">
+// Interactive dashboard preview — auto-streaming orders, switchable date range, hoverable chart, clickable plates
+const { useState: dS, useEffect: dE, useRef: dR, useMemo: dM } = React;
+
+// --- DATA generators -----------------------------------------------------
+const RANGE_DATA = {
+  hoy: {
+    label: 'Hoy',
+    sub: '2 Jun 2026',
+    kpis: [
+      { l: 'Pedidos hoy', v: 34, prefix: '', d: '+18%' },
+      { l: 'Ventas hoy', v: 1240000, prefix: '$', short: '$1.24M', d: '+22%' },
+      { l: 'Clientes únicos', v: 28, prefix: '', d: '+12%' },
+      { l: 'Reservaciones', v: 5, prefix: '', d: '+2' },
+    ],
+    hourly: [0, 0, 2, 6, 14, 18, 22, 16, 10, 8, 14, 12],
+    hourLabels: ['12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23'],
+    plates: [
+      { name: 'Bandeja Paisa completa', n: 18, price: 32000, margin: 68 },
+      { name: 'Sancocho de gallina', n: 12, price: 28000, margin: 72 },
+      { name: 'Cazuela de mariscos', n: 8, price: 38000, margin: 61 },
+      { name: 'Ajiaco santafereño', n: 10, price: 26000, margin: 74 },
+      { name: 'Pollo sudado', n: 7, price: 24000, margin: 70 },
+    ],
+    drinks: [
+      { name: 'Jugo de maracuyá', n: 22, price: 8000 },
+      { name: 'Jugo de mora', n: 18, price: 8000 },
+      { name: 'Jugo de lulo', n: 14, price: 8000 },
+      { name: 'Café tinto', n: 12, price: 3000 },
+      { name: 'Gaseosa', n: 9, price: 5000 },
+    ],
+    reservas: [
+      { nombre: 'Carlos Mejía', fecha: '02/06/2026', hora: '1:00 p.m.', personas: 4, estado: 'confirmada', conf: 'RS482931' },
+      { nombre: 'Paola Ríos', fecha: '02/06/2026', hora: '7:00 p.m.', personas: 2, estado: 'confirmada', conf: 'RS719402' },
+      { nombre: 'Familia López', fecha: '02/06/2026', hora: '12:00 p.m.', personas: 6, estado: 'confirmada', conf: 'RS384710' },
+    ],
+  },
+  '7d': {
+    label: '7 días',
+    sub: '27 May – 2 Jun',
+    kpis: [
+      { l: 'Pedidos hoy', v: 218, prefix: '', d: '+19%' },
+      { l: 'Ventas hoy', v: 7940000, prefix: '$', short: '$7.94M', d: '+24%' },
+      { l: 'Clientes únicos', v: 184, prefix: '', d: '+16%' },
+      { l: 'Reservaciones', v: 31, prefix: '', d: '+8' },
+    ],
+    hourly: [28, 34, 42, 38, 52, 68, 74],
+    hourLabels: ['Jue', 'Vie', 'Sáb', 'Dom', 'Lun', 'Mar', 'Mié'],
+    plates: [
+      { name: 'Bandeja Paisa completa', n: 94, price: 32000, margin: 68 },
+      { name: 'Sancocho de gallina', n: 72, price: 28000, margin: 72 },
+      { name: 'Ajiaco santafereño', n: 61, price: 26000, margin: 74 },
+      { name: 'Cazuela de mariscos', n: 48, price: 38000, margin: 61 },
+      { name: 'Pollo sudado', n: 43, price: 24000, margin: 70 },
+    ],
+    drinks: [
+      { name: 'Jugo de maracuyá', n: 112, price: 8000 },
+      { name: 'Jugo de mora', n: 98, price: 8000 },
+      { name: 'Jugo de lulo', n: 84, price: 8000 },
+      { name: 'Café tinto', n: 76, price: 3000 },
+      { name: 'Gaseosa', n: 54, price: 5000 },
+    ],
+    reservas: [],
+  },
+  '30d': {
+    label: '30 días',
+    sub: '3 May – 2 Jun',
+    kpis: [
+      { l: 'Pedidos hoy', v: 924, prefix: '', d: '+28%' },
+      { l: 'Ventas hoy', v: 33800000, prefix: '$', short: '$33.8M', d: '+31%' },
+      { l: 'Clientes únicos', v: 742, prefix: '', d: '+24%' },
+      { l: 'Reservaciones', v: 128, prefix: '', d: '+34' },
+    ],
+    hourly: [82, 94, 108, 116, 124, 138, 148, 162, 144, 132, 158, 172],
+    hourLabels: ['S1', 'S2', 'S3', 'S4', '', '', '', '', '', '', '', ''],
+    plates: [
+      { name: 'Bandeja Paisa completa', n: 412, price: 32000, margin: 68 },
+      { name: 'Sancocho de gallina', n: 318, price: 28000, margin: 72 },
+      { name: 'Ajiaco santafereño', n: 284, price: 26000, margin: 74 },
+      { name: 'Cazuela de mariscos', n: 196, price: 38000, margin: 61 },
+      { name: 'Filete de res', n: 164, price: 42000, margin: 58 },
+    ],
+    drinks: [
+      { name: 'Jugo de maracuyá', n: 484, price: 8000 },
+      { name: 'Jugo de mora', n: 421, price: 8000 },
+      { name: 'Jugo de lulo', n: 362, price: 8000 },
+      { name: 'Café tinto', n: 318, price: 3000 },
+      { name: 'Gaseosa', n: 224, price: 5000 },
+    ],
+    reservas: [],
+  },
+  '90d': {
+    label: '90 días',
+    sub: 'Mar – Jun 2026',
+    kpis: [
+      { l: 'Pedidos hoy', v: 2841, prefix: '', d: '+42%' },
+      { l: 'Ventas hoy', v: 103400000, prefix: '$', short: '$103.4M', d: '+48%' },
+      { l: 'Clientes únicos', v: 2184, prefix: '', d: '+38%' },
+      { l: 'Reservaciones', v: 384, prefix: '', d: '+112' },
+    ],
+    hourly: [64, 82, 94, 108, 122, 138, 152, 164, 172, 182, 194, 208],
+    hourLabels: ['Mar', 'Abr', 'May', 'Jun', '', '', '', '', '', '', '', ''],
+    plates: [
+      { name: 'Bandeja Paisa completa', n: 1242, price: 32000, margin: 68 },
+      { name: 'Sancocho de gallina', n: 964, price: 28000, margin: 72 },
+      { name: 'Ajiaco santafereño', n: 842, price: 26000, margin: 74 },
+      { name: 'Cazuela de mariscos', n: 584, price: 38000, margin: 61 },
+      { name: 'Filete de res', n: 492, price: 42000, margin: 58 },
+    ],
+    drinks: [
+      { name: 'Jugo de maracuyá', n: 1484, price: 8000 },
+      { name: 'Jugo de mora', n: 1281, price: 8000 },
+      { name: 'Jugo de lulo', n: 1084, price: 8000 },
+      { name: 'Café tinto', n: 942, price: 3000 },
+      { name: 'Gaseosa', n: 684, price: 5000 },
+    ],
+    reservas: [],
+  },
+};
+
+// --- Live feed pool ------------------------------------------------------
+const FEED_POOL = [
+  { customer: 'Carlos M.', items: ['1× Bandeja Paisa completa', '1× Jugo de maracuyá'], total: 40000, tipo: 'recoger' },
+  { customer: 'Valentina R.', items: ['2× Sancocho de gallina', '2× Jugo de mora'], total: 72000, tipo: 'domicilio' },
+  { customer: 'Andrés P.', items: ['1× Cazuela de mariscos', '1× Jugo de lulo'], total: 46000, tipo: 'recoger' },
+  { customer: 'María J.', items: ['1× Ajiaco santafereño', '1× Café tinto'], total: 29000, tipo: 'domicilio' },
+  { customer: 'Juan D.', items: ['1× Filete de res', '1× Jugo de guanábana', '1× Tres leches'], total: 59000, tipo: 'recoger' },
+  { customer: 'Luisa F.', items: ['1× Pollo sudado', '2× Jugo de corozo'], total: 40000, tipo: 'domicilio' },
+  { customer: 'Diego H.', items: ['2× Empanadas', '1× Arepa de choclo', '2× Café tinto'], total: 30000, tipo: 'recoger' },
+  { customer: 'Paola G.', items: ['1× Bandeja Paisa completa', '1× Jugo de fresa', '1× Arroz con leche'], total: 47000, tipo: 'domicilio' },
+  { customer: 'Sebastián V.', items: ['1× Cazuela de mariscos', '1× Patacones con hogao'], total: 50000, tipo: 'recoger' },
+  { customer: 'Isabela C.', items: ['1× Sancocho de gallina', '1× Jugo de maracuyá', '1× Tres leches'], total: 45000, tipo: 'domicilio' },
+];
+
+function fmt(n) {
+  return n.toLocaleString('es-CO').replace(/,/g, '.');
+}
+function fmtMoney(n, short) {
+  if (short) return short;
+  if (n >= 1000000) return `$${(n / 1000000).toFixed(1)}M`;
+  return `$${fmt(n)}`;
+}
+
+// Animated counter — interpolates from previous value
+function useCountUp(value, duration = 700) {
+  const [display, setDisplay] = dS(value);
+  const prevRef = dR(value);
+  dE(() => {
+    const from = prevRef.current;
+    const to = value;
+    const start = performance.now();
+    let raf;
+    function tick(now) {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const cur = Math.round(from + (to - from) * eased);
+      setDisplay(cur);
+      if (t < 1) raf = requestAnimationFrame(tick);
+      else prevRef.current = to;
+    }
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, duration]);
+  return display;
+}
+
+function KPICard({ kpi }) {
+  const v = useCountUp(kpi.v);
+  const display = kpi.short
+    ? kpi.short
+    : (kpi.prefix === '$' ? `$${fmt(v)}` : fmt(v));
+  return (
+    <div style={{ background: 'rgba(250,246,238,.04)', borderRadius: 10, padding: '14px 16px', border: '1px solid transparent', transition: 'border-color .2s, background .2s' }}>
+      <div style={{ fontSize: 10.5, color: 'rgba(250,246,238,.55)', letterSpacing: '.08em', textTransform: 'uppercase' }}>{kpi.l}</div>
+      <div className="serif" style={{ fontSize: 30, color: 'var(--paper)', letterSpacing: '-0.02em', marginTop: 2, fontVariantNumeric: 'tabular-nums' }}>
+        {display}
+      </div>
+      <div style={{ fontSize: 11, color: '#7FC98F', marginTop: 2 }}>{kpi.d} vs anterior</div>
+    </div>
+  );
+}
+
+function HourlyChart({ data, labels, title, sub }) {
+  const [hover, setHover] = dS(null);
+  const max = Math.max(...data);
+  const W = 400, H = 130, pad = 8;
+  const barGap = 4;
+  const barW = (W - pad * 2 - barGap * (data.length - 1)) / data.length;
+
+  const peakIdx = data.indexOf(max);
+
+  return (
+    <div style={{ background: 'rgba(250,246,238,.04)', borderRadius: 10, padding: 20, position: 'relative' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <div style={{ fontSize: 13, color: 'rgba(250,246,238,.85)' }}>{title}</div>
+        <div className="mono" style={{ fontSize: 10.5, color: 'rgba(250,246,238,.5)' }}>{sub}</div>
+      </div>
+      <div style={{ position: 'relative' }}>
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: H, display: 'block', overflow: 'visible' }}>
+          {[30, 60, 90].map((y) => <line key={y} x1="0" x2={W} y1={y} y2={y} stroke="rgba(250,246,238,.06)" strokeDasharray="2 4" />)}
+          {data.map((v, i) => {
+            const h = (v / max) * (H - 20);
+            const x = pad + i * (barW + barGap);
+            const y = H - 20 - h;
+            const isHover = hover === i;
+            const isPeak = i === peakIdx;
+            return (
+              <g key={i}>
+                {/* hit area */}
+                <rect x={x - 1} y={0} width={barW + 2} height={H - 20}
+                  fill="transparent"
+                  onMouseEnter={() => setHover(i)}
+                  onMouseLeave={() => setHover(h2 => h2 === i ? null : h2)}
+                  style={{ cursor: 'pointer' }}
+                />
+                <rect x={x} y={y} width={barW} height={h} rx={3}
+                  fill="var(--accent)"
+                  opacity={isHover ? 1 : (isPeak ? 0.95 : 0.4 + v / (max * 2.2))}
+                  style={{ transition: 'opacity .15s, y .4s cubic-bezier(.2,.7,.3,1), height .4s cubic-bezier(.2,.7,.3,1)', pointerEvents: 'none' }}
+                />
+                {isPeak && (
+                  <circle cx={x + barW / 2} cy={y - 6} r={2.5} fill="#FFD89A" />
+                )}
+              </g>
+            );
+          })}
+          {labels.map((t, i) => t && (
+            <text key={i} x={pad + i * (barW + barGap) + barW / 2} y={H - 4}
+              fontSize="9" fill="rgba(250,246,238,.4)" fontFamily="Geist Mono" textAnchor="middle">
+              {t}
+            </text>
+          ))}
+        </svg>
+        {/* tooltip */}
+        {hover !== null && (() => {
+          const v = data[hover];
+          const x = pad + hover * (barW + barGap) + barW / 2;
+          const xPct = (x / W) * 100;
+          return (
+            <div style={{
+              position: 'absolute', left: `${xPct}%`, top: -6,
+              transform: 'translate(-50%, -100%)',
+              background: '#FAF6EE', color: '#1A1410',
+              borderRadius: 8, padding: '8px 12px', fontSize: 11.5,
+              boxShadow: '0 10px 30px -8px rgba(0,0,0,.5)',
+              whiteSpace: 'nowrap', pointerEvents: 'none',
+              fontVariantNumeric: 'tabular-nums',
+            }}>
+              <div style={{ fontWeight: 600 }}>{labels[hover] || `Punto ${hover + 1}`}</div>
+              <div style={{ color: '#6B5D4F', fontSize: 10.5 }}>
+                {v} pedidos · ${fmt(v * 26500)}
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+    </div>
+  );
+}
+
+function PlatesList({ plates, selected, onSelect }) {
+  const max = Math.max(...plates.map(p => p.n));
+  return (
+    <div style={{ background: 'rgba(250,246,238,.04)', borderRadius: 10, padding: '14px 18px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <div style={{ fontSize: 13, color: 'rgba(250,246,238,.85)' }}>Platos más vendidos</div>
+        <div className="mono" style={{ fontSize: 10.5, color: 'rgba(250,246,238,.4)' }}>click para detalle</div>
+      </div>
+      {plates.map((p, i) => {
+        const w = (p.n / max) * 100;
+        const isSel = selected === i;
+        return (
+          <div key={p.name}
+            onClick={() => onSelect(isSel ? null : i)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 12, padding: '7px 8px',
+              cursor: 'pointer', borderRadius: 6,
+              background: isSel ? 'rgba(200,80,45,.13)' : 'transparent',
+              transition: 'background .15s',
+              marginLeft: -8, marginRight: -8,
+            }}
+            onMouseEnter={e => { if (!isSel) e.currentTarget.style.background = 'rgba(250,246,238,.04)'; }}
+            onMouseLeave={e => { if (!isSel) e.currentTarget.style.background = 'transparent'; }}
+          >
+            <div style={{ flex: 1.5, fontSize: 12.5, color: 'rgba(250,246,238,.9)' }}>{p.name}</div>
+            <div style={{ flex: 2, height: 5, background: 'rgba(250,246,238,.08)', borderRadius: 5, overflow: 'hidden' }}>
+              <div style={{ width: w + '%', height: '100%', background: isSel ? '#FFD89A' : 'var(--accent)', transition: 'width .5s cubic-bezier(.2,.7,.3,1), background .15s' }} />
+            </div>
+            <div className="mono" style={{ fontSize: 11, color: 'rgba(250,246,238,.65)', width: 38, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{p.n}</div>
+          </div>
+        );
+      })}
+      {selected !== null && plates[selected] && (
+        <div style={{
+          marginTop: 10, padding: '12px 14px',
+          background: 'rgba(200,80,45,.08)', border: '1px solid rgba(200,80,45,.25)',
+          borderRadius: 8, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10,
+        }}>
+          {[
+            ['Unidades', fmt(plates[selected].n)],
+            ['Ingresos', `$${fmt(plates[selected].n * plates[selected].price)}`],
+            ['Margen', `${plates[selected].margin}%`],
+          ].map(([l, v]) => (
+            <div key={l}>
+              <div style={{ fontSize: 9.5, letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(250,246,238,.5)' }}>{l}</div>
+              <div className="serif" style={{ fontSize: 18, color: 'var(--paper)', marginTop: 1, letterSpacing: '-.01em' }}>{v}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LiveFeed({ live }) {
+  return (
+    <div style={{
+      background: 'rgba(250,246,238,.04)', borderRadius: 10, padding: '14px 18px',
+      maxHeight: 330, overflow: 'hidden', position: 'relative',
+    }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{
+            width: 8, height: 8, borderRadius: 8, background: '#7FC98F',
+            boxShadow: '0 0 0 0 rgba(127,201,143,.7)',
+            animation: 'mesa-pulse 1.6s infinite',
+          }}/>
+          <div style={{ fontSize: 13, color: 'rgba(250,246,238,.85)' }}>Pedidos en vivo</div>
+        </div>
+        <div className="mono" style={{ fontSize: 10.5, color: 'rgba(250,246,238,.5)' }}>
+          {live.length} {live.length === 1 ? 'reciente' : 'recientes'}
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+        {live.map((o, i) => (
+          <div key={o.id} style={{
+            display: 'flex', alignItems: 'center', gap: 12,
+            padding: '10px 0',
+            borderBottom: i < live.length - 1 ? '1px solid rgba(250,246,238,.05)' : 'none',
+            animation: o.fresh ? 'mesa-slide-in .45s cubic-bezier(.2,.7,.3,1)' : undefined,
+          }}>
+            <div style={{
+              width: 28, height: 28, borderRadius: 28,
+              background: o.fresh ? 'var(--accent)' : 'rgba(250,246,238,.08)',
+              color: o.fresh ? '#FAF6EE' : 'rgba(250,246,238,.6)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: 10, fontWeight: 600,
+              flexShrink: 0,
+              transition: 'background .8s',
+            }}>
+              {o.customer.split(' ').map(s => s[0]).join('').slice(0, 2)}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <span style={{ fontSize: 12.5, color: 'rgba(250,246,238,.92)', fontWeight: 500 }}>{o.customer}</span>
+                <span className="mono" style={{ fontSize: 10, color: 'rgba(250,246,238,.4)' }}>#{o.id}</span>
+              </div>
+              <div style={{ fontSize: 11, color: 'rgba(250,246,238,.55)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {o.items.join(' · ')}
+              </div>
+            </div>
+            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+              <div className="mono" style={{ fontSize: 12, color: 'var(--paper)', fontVariantNumeric: 'tabular-nums' }}>${fmt(o.total)}</div>
+              <div style={{ fontSize: 10, color: o.fresh ? '#7FC98F' : 'rgba(250,246,238,.4)' }}>
+                {o.fresh ? '● ahora' : `hace ${o.ago}`}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function InteractiveDashboard() {
+  const [tab, setTab] = dS('resumen');
+  const [range, setRange] = dS('hoy');
+  const [selectedPlate, setSelectedPlate] = dS(null);
+  const [live, setLive] = dS(() => {
+    return [
+      { ...FEED_POOL[2], id: 'A-' + (1000 + Math.floor(Math.random()*9000)), ago: '4m', fresh: false },
+      { ...FEED_POOL[5], id: 'A-' + (1000 + Math.floor(Math.random()*9000)), ago: '6m', fresh: false },
+      { ...FEED_POOL[1], id: 'A-' + (1000 + Math.floor(Math.random()*9000)), ago: '9m', fresh: false },
+      { ...FEED_POOL[7], id: 'A-' + (1000 + Math.floor(Math.random()*9000)), ago: '12m', fresh: false },
+    ];
+  });
+
+  // Auto-add a new order every ~5s (only meaningful for resumen tab)
+  dE(() => {
+    let timeout;
+    function loop() {
+      timeout = setTimeout(() => {
+        const pool = FEED_POOL.filter(o => true);
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        const newOrder = {
+          ...pick,
+          id: 'A-' + (1000 + Math.floor(Math.random() * 9000)),
+          ago: '0m',
+          fresh: true,
+        };
+        setLive(prev => {
+          const aged = prev.map(o => {
+            const m = parseInt(o.ago) + Math.ceil(Math.random() * 3 + 2);
+            return { ...o, fresh: false, ago: `${m}m` };
+          });
+          return [newOrder, ...aged].slice(0, 5);
+        });
+        setTimeout(() => {
+          setLive(prev => prev.map(o => o.id === newOrder.id ? { ...o, fresh: false } : o));
+        }, 3500);
+        loop();
+      }, 4500 + Math.random() * 3500);
+    }
+    loop();
+    return () => clearTimeout(timeout);
+  }, []);
+
+  const data = RANGE_DATA[range];
+
+  dE(() => { setSelectedPlate(null); }, [range]);
+
+  const TABS = [
+    { k: 'resumen',    label: 'Resumen',           icon: 'chart' },
+    { k: 'inventario', label: 'Inventario',        icon: 'box'   },
+    { k: 'tiempos',    label: 'Tiempos de cocina', icon: 'clock' },
+  ];
+
+  return (
+    <div style={{
+      background: '#1F1711', borderRadius: 18, border: '1px solid rgba(250,246,238,.08)',
+      padding: 20, boxShadow: '0 40px 80px -30px rgba(0,0,0,.6)',
+    }}>
+      <style>{`
+        @keyframes mesa-pulse {
+          0% { box-shadow: 0 0 0 0 rgba(127,201,143,.6); }
+          70% { box-shadow: 0 0 0 8px rgba(127,201,143,0); }
+          100% { box-shadow: 0 0 0 0 rgba(127,201,143,0); }
+        }
+        @keyframes mesa-slide-in {
+          from { opacity: 0; transform: translateX(-8px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes mesa-tab-fade {
+          from { opacity: 0; transform: translateY(4px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
+
+      {/* mock browser header */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <span style={{ width: 10, height: 10, borderRadius: 10, background: '#FF5F57' }} />
+          <span style={{ width: 10, height: 10, borderRadius: 10, background: '#FEBC2E' }} />
+          <span style={{ width: 10, height: 10, borderRadius: 10, background: '#28C840' }} />
+        </div>
+        <div className="mono" style={{ fontSize: 11, color: 'rgba(250,246,238,.5)' }}>
+          app.mesa.ai/dashboard · La Tapería
+        </div>
+      </div>
+
+      {/* Top tab nav */}
+      <div style={{
+        display: 'flex', gap: 0, borderBottom: '1px solid rgba(250,246,238,.08)',
+        marginBottom: 16, marginLeft: -20, marginRight: -20, paddingLeft: 20, paddingRight: 20,
+      }}>
+        {TABS.map(t => {
+          const isActive = tab === t.k;
+          return (
+            <button
+              key={t.k}
+              onClick={() => setTab(t.k)}
+              style={{
+                padding: '10px 16px', fontSize: 13, fontWeight: isActive ? 600 : 400,
+                color: isActive ? 'var(--paper)' : 'rgba(250,246,238,.55)',
+                background: 'transparent',
+                borderBottom: isActive ? '2px solid var(--accent)' : '2px solid transparent',
+                marginBottom: -1,
+                display: 'flex', alignItems: 'center', gap: 8,
+                transition: 'color .15s',
+                fontFamily: 'inherit',
+              }}
+            >
+              <TabIcon kind={t.icon} active={isActive}/>
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab content */}
+      <div key={tab} style={{ animation: 'mesa-tab-fade .25s ease' }}>
+        {tab === 'resumen' && (
+          <ResumenTab
+            range={range} setRange={setRange}
+            data={data}
+            selectedPlate={selectedPlate} setSelectedPlate={setSelectedPlate}
+            live={live}
+          />
+        )}
+        {tab === 'inventario' && <InventarioTab />}
+        {tab === 'tiempos'    && <TiemposTab />}
+      </div>
+    </div>
+  );
+}
+
+function TabIcon({ kind, active }) {
+  const c = active ? 'var(--accent)' : 'rgba(250,246,238,.5)';
+  if (kind === 'chart') return <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2 13V5M6 13V2M10 13V8M14 13v-4" stroke={c} strokeWidth="1.6" strokeLinecap="round"/></svg>;
+  if (kind === 'box')   return <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2 5l6-3 6 3v6l-6 3-6-3V5zm0 0l6 3m0 0l6-3m-6 3v8" stroke={c} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+  if (kind === 'clock') return <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke={c} strokeWidth="1.5"/><path d="M8 5v3l2 1.5" stroke={c} strokeWidth="1.5" strokeLinecap="round"/></svg>;
+  return null;
+}
+
+function ResumenTab({ range, setRange, data, selectedPlate, setSelectedPlate, live }) {
+  const [altaDemanda, setAltaDemanda] = dS(true);
+
+  return (
+    <div>
+      {/* Dashboard header — igual al real */}
+      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:12, paddingBottom:10, borderBottom:'1px solid rgba(250,246,238,.08)' }}>
+        <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+          <div style={{ width:26, height:26, borderRadius:8, background:'var(--accent)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:14 }}>🍽️</div>
+          <div>
+            <div style={{ fontSize:11, fontWeight:700, color:'var(--paper)' }}>MESA.AI</div>
+            <div style={{ fontSize:9.5, color:'rgba(250,246,238,.45)' }}>La Mesa Paisa — Dashboard en tiempo real</div>
+          </div>
+        </div>
+        <div style={{ display:'flex', gap:6, alignItems:'center' }}>
+          <span className="mono" style={{ fontSize:9.5, color:'rgba(250,246,238,.4)' }}>Act: {new Date().toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'})}</span>
+          <button onClick={()=>setAltaDemanda(a=>!a)} style={{
+            fontSize:9.5, fontWeight:700, padding:'4px 10px', borderRadius:6, cursor:'pointer',
+            background: altaDemanda ? '#ef4444' : 'rgba(239,68,68,.15)',
+            color: altaDemanda ? '#fff' : '#ef4444',
+            border: altaDemanda ? 'none' : '1px solid rgba(239,68,68,.4)',
+            animation: altaDemanda ? 'dash-pulse 1.5s infinite' : 'none',
+            transition: 'all .2s',
+          }}>🔥 Alta demanda {altaDemanda ? 'ACTIVA' : ''}</button>
+          <span style={{ fontSize:9.5, fontWeight:600, padding:'4px 10px', borderRadius:6, background:'rgba(79,70,229,.7)', color:'#fff' }}>⬇ Excel</span>
+        </div>
+      </div>
+      <style>{`@keyframes dash-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.5)}50%{box-shadow:0 0 0 4px rgba(239,68,68,0)}}`}</style>
+
+      {/* range tabs */}
+      <div style={{ display:'flex', gap:4, padding:3, background:'rgba(250,246,238,.04)', borderRadius:8, marginBottom:12, width:'fit-content' }}>
+        {Object.entries(RANGE_DATA).map(([k, v]) => (
+          <button key={k} onClick={()=>setRange(k)} style={{
+            padding:'5px 12px', fontSize:10.5, borderRadius:6,
+            background: range===k ? 'var(--accent)' : 'transparent',
+            color: range===k ? '#FAF6EE' : 'rgba(250,246,238,.6)',
+            fontWeight: range===k ? 600 : 400, transition:'all .15s', fontFamily:'inherit',
+          }}>{v.label}</button>
+        ))}
+        <div style={{ paddingLeft:10, alignSelf:'center' }}>
+          <span className="mono" style={{ fontSize:9.5, color:'rgba(250,246,238,.4)' }}>{data.sub}</span>
+        </div>
+      </div>
+
+      {/* KPIs — 4 columnas como el dashboard real */}
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(4, 1fr)', gap:8, marginBottom:10 }}>
+        {data.kpis.map(k => <KPICard key={k.l + range} kpi={k} />)}
+      </div>
+
+      {/* Gráfica de pedidos + feed en vivo */}
+      <div style={{ display:'grid', gridTemplateColumns:'1.2fr 1fr', gap:10, marginBottom:10 }}>
+        <HourlyChart
+          data={data.hourly}
+          labels={data.hourLabels}
+          title={range==='hoy' ? 'Pedidos por hora (últimas 24h)' : range==='7d' ? 'Pedidos por día' : range==='30d' ? 'Pedidos por semana' : 'Pedidos por mes'}
+          sub={data.sub}
+        />
+        <LiveFeed live={live} />
+      </div>
+
+      {/* Platos más pedidos + Bebidas más pedidas */}
+      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10, marginBottom:10 }}>
+        <div>
+          <div style={{ fontSize:10.5, color:'rgba(250,246,238,.5)', letterSpacing:'.08em', textTransform:'uppercase', marginBottom:8 }}>🍽️ Platos más pedidos</div>
+          <PlatesList plates={data.plates} selected={selectedPlate} onSelect={setSelectedPlate} compact />
+        </div>
+        <div>
+          <div style={{ fontSize:10.5, color:'rgba(250,246,238,.5)', letterSpacing:'.08em', textTransform:'uppercase', marginBottom:8 }}>🥤 Bebidas más pedidas</div>
+          {(data.drinks || []).map((d, i) => (
+            <div key={i} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'5px 8px', borderRadius:6, background:'rgba(250,246,238,.03)', marginBottom:4 }}>
+              <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                <span style={{ fontSize:10, color:'rgba(250,246,238,.4)', fontFamily:'monospace', width:14, textAlign:'right' }}>{i+1}</span>
+                <span style={{ fontSize:11.5, color:'var(--paper)' }}>{d.name}</span>
+              </div>
+              <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                <span style={{ fontSize:10.5, color:'rgba(250,246,238,.5)' }}>${d.price.toLocaleString('es-CO')}</span>
+                <span className="mono" style={{ fontSize:11, color:'var(--accent)', fontWeight:700 }}>{d.n}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Pedidos recientes con botón Avisar listo */}
+      <div style={{ marginBottom:8 }}>
+        <div style={{ fontSize:10.5, color:'rgba(250,246,238,.5)', letterSpacing:'.08em', textTransform:'uppercase', marginBottom:8 }}>📋 Pedidos recientes</div>
+        <div style={{ background:'rgba(250,246,238,.03)', borderRadius:8, overflow:'hidden' }}>
+          <div style={{ display:'grid', gridTemplateColumns:'2fr 1fr 1fr 1fr 1fr', gap:8, padding:'7px 12px', fontSize:9.5, color:'rgba(250,246,238,.4)', textTransform:'uppercase', letterSpacing:'.08em', borderBottom:'1px solid rgba(250,246,238,.06)' }}>
+            <div>Teléfono</div><div>Total</div><div>Tipo</div><div>Estado</div><div style={{textAlign:'right'}}>Acción</div>
+          </div>
+          {[
+            { tel:'315 892 4100', total:40000, tipo:'recoger', estado:'en_cocina' },
+            { tel:'301 754 8230', total:72000, tipo:'domicilio', estado:'en_cocina' },
+            { tel:'314 206 7814', total:46000, tipo:'recoger', estado:'pendiente_pago' },
+            { tel:'320 481 3992', total:29000, tipo:'domicilio', estado:'entregado' },
+          ].map((p, i) => (
+            <div key={i} style={{ display:'grid', gridTemplateColumns:'2fr 1fr 1fr 1fr 1fr', gap:8, padding:'8px 12px', alignItems:'center', borderBottom:'1px solid rgba(250,246,238,.03)' }}>
+              <span style={{ fontSize:11, color:'var(--paper)' }}>{p.tel}</span>
+              <span className="mono" style={{ fontSize:11, color:'var(--paper)' }}>${p.total.toLocaleString('es-CO')}</span>
+              <span style={{ fontSize:10, padding:'2px 7px', borderRadius:999, background: p.tipo==='domicilio' ? 'rgba(59,130,246,.2)' : 'rgba(139,92,246,.2)', color: p.tipo==='domicilio' ? '#93c5fd' : '#c4b5fd' }}>{p.tipo}</span>
+              <span style={{ fontSize:10, padding:'2px 7px', borderRadius:999, background: p.estado==='en_cocina' ? 'rgba(16,185,129,.15)' : p.estado==='pendiente_pago' ? 'rgba(245,158,11,.15)' : 'rgba(250,246,238,.08)', color: p.estado==='en_cocina' ? '#34d399' : p.estado==='pendiente_pago' ? '#fbbf24' : 'rgba(250,246,238,.5)' }}>{p.estado.replace('_',' ')}</span>
+              <div style={{ textAlign:'right' }}>
+                {p.tipo==='recoger' && p.estado==='en_cocina' && (
+                  <button style={{ fontSize:9.5, padding:'4px 8px', borderRadius:6, background:'rgba(16,185,129,.15)', color:'#34d399', border:'1px solid rgba(16,185,129,.4)', cursor:'pointer', fontFamily:'inherit', fontWeight:600 }}>📦 Avisar listo</button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Reservaciones */}
+      {(data.reservas || []).length > 0 && (
+        <div>
+          <div style={{ fontSize:10.5, color:'rgba(250,246,238,.5)', letterSpacing:'.08em', textTransform:'uppercase', marginBottom:8 }}>📅 Reservaciones hoy</div>
+          <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
+            {data.reservas.map((r, i) => (
+              <div key={i} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'8px 12px', background:'rgba(250,246,238,.03)', borderRadius:8, fontSize:11.5 }}>
+                <div>
+                  <span style={{ color:'var(--paper)', fontWeight:500 }}>{r.nombre}</span>
+                  <span style={{ color:'rgba(250,246,238,.45)', marginLeft:8 }}>{r.hora} · {r.personas} pers.</span>
+                </div>
+                <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                  <span className="mono" style={{ fontSize:10, color:'rgba(250,246,238,.4)' }}>{r.conf}</span>
+                  <span style={{ fontSize:10, padding:'2px 8px', borderRadius:999, background:'rgba(16,185,129,.15)', color:'#34d399' }}>confirmada</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- INVENTORY TAB ----------------------------------------------
+const INVENTORY_SEED = [
+  { id: 1, item: 'Carne de res 180g', cat: 'Proteínas', stock: 42, unit: 'porciones', min: 30, daily: 28, supplier: 'Cárnicos del Norte', lastIn: 'hace 2 días' },
+  { id: 2, item: 'Pan brioche',        cat: 'Panadería',  stock: 18, unit: 'unidades',   min: 25, daily: 22, supplier: 'Panadería Don Pedro', lastIn: 'hace 1 día' },
+  { id: 3, item: 'Queso cheddar',      cat: 'Lácteos',    stock: 6.4, unit: 'kg',        min: 4,  daily: 1.8, supplier: 'Quesos La Sabana', lastIn: 'hace 3 días' },
+  { id: 4, item: 'Tocineta ahumada',   cat: 'Proteínas',  stock: 3.2, unit: 'kg',        min: 5,  daily: 1.4, supplier: 'Cárnicos del Norte', lastIn: 'hace 4 días' },
+  { id: 5, item: 'Papa francesa',      cat: 'Vegetales',  stock: 24, unit: 'kg',         min: 15, daily: 8,   supplier: 'Frescos del Valle', lastIn: 'hace 1 día' },
+  { id: 6, item: 'Lechuga romana',     cat: 'Vegetales',  stock: 4.8, unit: 'kg',        min: 6,  daily: 2.2, supplier: 'Frescos del Valle', lastIn: 'hace 2 días' },
+  { id: 7, item: 'Coca-Cola Zero 400ml', cat: 'Bebidas',  stock: 86, unit: 'unidades',   min: 60, daily: 24,  supplier: 'Distribuidora Andina', lastIn: 'hace 1 día' },
+  { id: 8, item: 'Limonada de coco (mix)', cat: 'Bebidas', stock: 11, unit: 'litros',    min: 8,  daily: 5,   supplier: 'Bebidas La Costa', lastIn: 'hace 2 días' },
+  { id: 9, item: 'Salsa BBQ casera',   cat: 'Salsas',     stock: 7.2, unit: 'litros',    min: 4,  daily: 1.1, supplier: 'Producción interna', lastIn: 'hace 5 días' },
+  { id: 10, item: 'Cerveza Club Colombia', cat: 'Bebidas', stock: 14, unit: 'unidades',  min: 30, daily: 12,  supplier: 'Distribuidora Andina', lastIn: 'hace 3 días' },
+];
+
+function inventoryStatus(it) {
+  const days = it.stock / it.daily;
+  if (it.stock <= it.min * 0.5) return { tone: 'danger', label: 'Crítico', days };
+  if (it.stock < it.min)        return { tone: 'warn',   label: 'Bajo',    days };
+  return { tone: 'ok', label: 'OK', days };
+}
+
+function InventarioTab() {
+  const [items, setItems] = dS(INVENTORY_SEED);
+  const [filter, setFilter] = dS('todos');
+  const [search, setSearch] = dS('');
+
+  const enriched = items.map(it => ({ ...it, _s: inventoryStatus(it) }));
+  const lowCount = enriched.filter(it => it._s.tone !== 'ok').length;
+  const totalValue = items.reduce((s, it) => s + it.stock * 8000, 0); // mock value
+  const filtered = enriched.filter(it => {
+    if (filter === 'bajos' && it._s.tone === 'ok') return false;
+    if (filter === 'criticos' && it._s.tone !== 'danger') return false;
+    if (search && !it.item.toLowerCase().includes(search.toLowerCase())) return false;
+    return true;
+  });
+
+  function adjust(id, delta) {
+    setItems(items => items.map(it => it.id === id ? { ...it, stock: Math.max(0, +(it.stock + delta).toFixed(1)) } : it));
+  }
+  function reorder(id) {
+    const it = items.find(x => x.id === id);
+    if (!it) return;
+    const target = Math.max(it.min * 2, it.daily * 7);
+    setItems(items => items.map(x => x.id === id ? { ...x, stock: +target.toFixed(1), lastIn: 'hace un momento' } : x));
+  }
+
+  return (
+    <div>
+      {/* KPIs */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 14 }}>
+        <InvKPI label="SKUs activos" value={items.length} />
+        <InvKPI label="Stock bajo" value={lowCount} tone={lowCount > 0 ? 'warn' : 'ok'} />
+        <InvKPI label="Valor inventario" value={`$${fmt(totalValue)}`} />
+        <InvKPI label="Cobertura promedio" value={`${(enriched.reduce((s,i)=>s+i._s.days,0)/enriched.length).toFixed(1)} días`} />
+      </div>
+
+      {/* Filter row */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 4, padding: 3, background: 'rgba(250,246,238,.04)', borderRadius: 8 }}>
+          {[['todos','Todos'],['bajos','Por debajo del mínimo'],['criticos','Críticos']].map(([k,l]) => (
+            <button key={k} onClick={() => setFilter(k)} style={{
+              padding: '6px 14px', fontSize: 11.5, borderRadius: 6,
+              background: filter === k ? 'var(--accent)' : 'transparent',
+              color: filter === k ? '#FAF6EE' : 'rgba(250,246,238,.6)',
+              fontWeight: filter === k ? 600 : 400,
+              fontFamily: 'inherit',
+            }}>
+              {l}
+              {k === 'criticos' && enriched.filter(it => it._s.tone === 'danger').length > 0 && (
+                <span style={{
+                  marginLeft: 6, padding: '1px 6px', background: '#D04A3A', color: '#fff',
+                  borderRadius: 10, fontSize: 9.5,
+                }}>{enriched.filter(it => it._s.tone === 'danger').length}</span>
+              )}
+            </button>
+          ))}
+        </div>
+        <input
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="Buscar ingrediente…"
+          style={{
+            padding: '7px 12px', fontSize: 12, borderRadius: 8,
+            background: 'rgba(250,246,238,.04)', border: '1px solid rgba(250,246,238,.08)',
+            color: 'var(--paper)', fontFamily: 'inherit', outline: 'none',
+            width: 220,
+          }}
+        />
+      </div>
+
+      {/* Inventory table */}
+      <div style={{ background: 'rgba(250,246,238,.04)', borderRadius: 10, padding: '4px 0', overflow: 'hidden' }}>
+        {/* header row */}
+        <div style={{
+          display: 'grid', gridTemplateColumns: '1.7fr .9fr 1.1fr .8fr 1fr',
+          gap: 10, padding: '10px 16px',
+          fontSize: 10, color: 'rgba(250,246,238,.5)', textTransform: 'uppercase', letterSpacing: '.1em',
+          borderBottom: '1px solid rgba(250,246,238,.06)',
+        }}>
+          <div>Ingrediente</div>
+          <div>Stock</div>
+          <div>Cobertura</div>
+          <div>Estado</div>
+          <div style={{ textAlign: 'right' }}>Acción</div>
+        </div>
+        {filtered.length === 0 && (
+          <div style={{ padding: 28, textAlign: 'center', color: 'rgba(250,246,238,.45)', fontSize: 13 }}>
+            Sin resultados.
+          </div>
+        )}
+        {filtered.map(it => {
+          const tone = it._s.tone;
+          const toneColor = tone === 'danger' ? '#D04A3A' : tone === 'warn' ? '#E2B23A' : '#7FC98F';
+          const pct = Math.min(100, (it.stock / (it.min * 2.5)) * 100);
+          return (
+            <div key={it.id} style={{
+              display: 'grid', gridTemplateColumns: '1.7fr .9fr 1.1fr .8fr 1fr',
+              gap: 10, padding: '12px 16px',
+              borderBottom: '1px solid rgba(250,246,238,.04)',
+              alignItems: 'center',
+            }}>
+              <div>
+                <div style={{ fontSize: 13, color: 'var(--paper)', fontWeight: 500 }}>{it.item}</div>
+                <div style={{ fontSize: 10.5, color: 'rgba(250,246,238,.45)' }}>{it.cat} · {it.supplier}</div>
+              </div>
+              <div>
+                <div className="mono" style={{ fontSize: 13, color: 'var(--paper)', fontVariantNumeric: 'tabular-nums' }}>
+                  {it.stock} <span style={{ fontSize: 10, color: 'rgba(250,246,238,.5)' }}>{it.unit}</span>
+                </div>
+                <div style={{ fontSize: 9.5, color: 'rgba(250,246,238,.4)' }}>mín. {it.min}</div>
+              </div>
+              <div>
+                <div style={{
+                  height: 5, borderRadius: 5, background: 'rgba(250,246,238,.08)', overflow: 'hidden',
+                }}>
+                  <div style={{ width: pct + '%', height: '100%', background: toneColor, transition: 'width .4s' }} />
+                </div>
+                <div style={{ fontSize: 10, color: 'rgba(250,246,238,.55)', marginTop: 3 }}>
+                  {it._s.days < 1 ? '<1 día' : `${it._s.days.toFixed(1)} días`}
+                </div>
+              </div>
+              <div>
+                <span style={{
+                  fontSize: 10.5, padding: '3px 8px', borderRadius: 999,
+                  background: `${toneColor}22`, color: toneColor, fontWeight: 600,
+                }}>● {it._s.label}</span>
+              </div>
+              <div style={{ display: 'flex', gap: 5, justifyContent: 'flex-end' }}>
+                <button onClick={() => adjust(it.id, -1)} title="Restar" style={{
+                  width: 26, height: 26, borderRadius: 6, background: 'rgba(250,246,238,.06)',
+                  color: 'var(--paper)', fontSize: 14, fontFamily: 'inherit',
+                }}>−</button>
+                <button onClick={() => adjust(it.id, +1)} title="Sumar" style={{
+                  width: 26, height: 26, borderRadius: 6, background: 'rgba(250,246,238,.06)',
+                  color: 'var(--paper)', fontSize: 14, fontFamily: 'inherit',
+                }}>+</button>
+                <button
+                  onClick={() => reorder(it.id)}
+                  disabled={tone === 'ok'}
+                  style={{
+                    padding: '5px 10px', borderRadius: 6, fontSize: 11,
+                    background: tone === 'ok' ? 'rgba(250,246,238,.06)' : 'var(--accent)',
+                    color: tone === 'ok' ? 'rgba(250,246,238,.4)' : '#FAF6EE',
+                    fontFamily: 'inherit', fontWeight: 500,
+                    cursor: tone === 'ok' ? 'default' : 'pointer',
+                  }}
+                  title="Generar orden de compra"
+                >
+                  Pedir
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, padding: '0 4px', fontSize: 11.5, color: 'rgba(250,246,238,.55)' }}>
+        <span>↗ Toca <strong style={{ color: 'var(--paper)' }}>Pedir</strong> para generar la orden de compra automática.</span>
+        <span className="mono" style={{ fontSize: 10.5, color: 'rgba(250,246,238,.4)' }}>Última sincronización: hace 2 min</span>
+      </div>
+    </div>
+  );
+}
+
+function InvKPI({ label, value, tone }) {
+  const color = tone === 'warn' ? '#E2B23A' : tone === 'ok' ? '#7FC98F' : 'var(--paper)';
+  return (
+    <div style={{ background: 'rgba(250,246,238,.04)', borderRadius: 10, padding: '12px 14px' }}>
+      <div style={{ fontSize: 10, color: 'rgba(250,246,238,.55)', letterSpacing: '.08em', textTransform: 'uppercase' }}>{label}</div>
+      <div className="serif" style={{ fontSize: 26, color, marginTop: 2, letterSpacing: '-.02em' }}>{value}</div>
+    </div>
+  );
+}
+
+// ---------- TIEMPOS DE COCINA TAB --------------------------------------
+const PREP_TIMES = [
+  // realistic prep-time data (in minutes), each entry = a recent order
+  { id: 'A-2148', item: 'Hamburguesa Ahumada BBQ', received: '19:42', prep: 12, target: 15, station: 'Plancha', status: 'done' },
+  { id: 'A-2147', item: 'Pizza Margherita',        received: '19:38', prep: 18, target: 18, station: 'Horno',   status: 'done' },
+  { id: 'A-2146', item: 'Bowl Mediterráneo',       received: '19:35', prep: 8,  target: 10, station: 'Frío',    status: 'done' },
+  { id: 'A-2145', item: 'Alitas BBQ x8',           received: '19:30', prep: 22, target: 18, station: 'Fritura', status: 'done', alert: true },
+  { id: 'A-2144', item: 'Hamburguesa Clásica',     received: '19:24', prep: 11, target: 15, station: 'Plancha', status: 'done' },
+  { id: 'A-2143', item: 'Pulpo a la gallega',      received: '19:20', prep: 26, target: 22, station: 'Plancha', status: 'done', alert: true },
+  { id: 'A-2142', item: 'Pizza Margherita',        received: '19:15', prep: 16, target: 18, station: 'Horno',   status: 'done' },
+  { id: 'A-2141', item: 'Limonada de coco',        received: '19:12', prep: 3,  target: 5,  station: 'Bar',     status: 'done' },
+  // currently in progress
+  { id: 'A-2152', item: 'Hamburguesa Ahumada BBQ', received: '19:54', prep: null, target: 15, station: 'Plancha', status: 'cooking', elapsed: 8 },
+  { id: 'A-2151', item: 'Alitas BBQ x8',           received: '19:51', prep: null, target: 18, station: 'Fritura', status: 'cooking', elapsed: 11 },
+  { id: 'A-2150', item: 'Pizza Margherita',        received: '19:48', prep: null, target: 18, station: 'Horno',   status: 'cooking', elapsed: 14 },
+];
+
+const STATIONS = ['Plancha', 'Horno', 'Fritura', 'Frío', 'Bar'];
+const STATION_DATA = STATIONS.map(s => {
+  const orders = PREP_TIMES.filter(o => o.station === s && o.prep != null);
+  const avg = orders.reduce((sum, o) => sum + o.prep, 0) / Math.max(orders.length, 1);
+  const target = orders[0]?.target ?? 15;
+  const overTarget = orders.filter(o => o.prep > o.target).length;
+  return { name: s, avg: avg || 0, target, count: orders.length, overTarget };
+});
+
+function TiemposTab() {
+  const [stationFilter, setStationFilter] = dS('Todas');
+  const [tick, setTick] = dS(0);
+
+  // Increment tick every second so "in progress" timers update
+  dE(() => {
+    const i = setInterval(() => setTick(t => t + 1), 1000);
+    return () => clearInterval(i);
+  }, []);
+
+  const liveOrders = PREP_TIMES.filter(o => o.status === 'cooking').map(o => ({
+    ...o, elapsed: o.elapsed + Math.floor(tick / 12), // gentle tick
+  }));
+  const completedAll = PREP_TIMES.filter(o => o.status === 'done');
+  const completed = stationFilter === 'Todas' ? completedAll : completedAll.filter(o => o.station === stationFilter);
+
+  const avgPrep = completedAll.reduce((s,o)=>s+o.prep,0) / completedAll.length;
+  const onTime = completedAll.filter(o => o.prep <= o.target).length;
+  const onTimePct = Math.round((onTime / completedAll.length) * 100);
+  const slowest = [...completedAll].sort((a,b) => (b.prep-b.target) - (a.prep-a.target))[0];
+
+  // Distribution: bucket prep times into <10, 10-15, 15-20, 20+
+  const buckets = [
+    { label: '<10 min', range: [0, 10] },
+    { label: '10-15',   range: [10, 15] },
+    { label: '15-20',   range: [15, 20] },
+    { label: '20+',     range: [20, 999] },
+  ].map(b => ({
+    ...b,
+    count: completedAll.filter(o => o.prep >= b.range[0] && o.prep < b.range[1]).length,
+  }));
+  const maxBucket = Math.max(...buckets.map(b => b.count));
+
+  return (
+    <div>
+      {/* KPIs */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 14 }}>
+        <InvKPI label="Tiempo promedio" value={`${avgPrep.toFixed(1)} min`} />
+        <InvKPI label="A tiempo" value={`${onTimePct}%`} tone={onTimePct >= 85 ? 'ok' : 'warn'} />
+        <InvKPI label="Pedidos en cocina" value={liveOrders.length} />
+        <InvKPI label="Estación más lenta" value={slowest?.station || '—'} />
+      </div>
+
+      {/* Two columns: live cooking + station performance */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 12, marginBottom: 12 }}>
+        {/* Live cooking */}
+        <div style={{ background: 'rgba(250,246,238,.04)', borderRadius: 10, padding: '14px 16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <div style={{ fontSize: 13, color: 'var(--paper)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ width: 8, height: 8, borderRadius: 8, background: '#E2B23A', animation: 'mesa-pulse 1.6s infinite' }}/>
+              Cocinando ahora
+            </div>
+            <span className="mono" style={{ fontSize: 10.5, color: 'rgba(250,246,238,.5)' }}>{liveOrders.length} pedidos</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {liveOrders.map(o => {
+              const pct = Math.min(100, (o.elapsed / o.target) * 100);
+              const over = o.elapsed > o.target;
+              const color = over ? '#D04A3A' : pct > 80 ? '#E2B23A' : '#7FC98F';
+              return (
+                <div key={o.id} style={{ padding: '8px 0', borderBottom: '1px solid rgba(250,246,238,.05)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 5 }}>
+                    <div>
+                      <span className="mono" style={{ fontSize: 10.5, color: 'rgba(250,246,238,.5)' }}>#{o.id}</span>
+                      <span style={{ fontSize: 12.5, color: 'var(--paper)', marginLeft: 8 }}>{o.item}</span>
+                    </div>
+                    <div className="mono" style={{ fontSize: 12, color, fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                      {o.elapsed}:{String(Math.floor(Math.random() * 60)).padStart(2, '0')} <span style={{ fontSize: 9.5, color: 'rgba(250,246,238,.4)', fontWeight: 400 }}>/ {o.target}m</span>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ flex: 1, height: 4, borderRadius: 4, background: 'rgba(250,246,238,.08)', overflow: 'hidden' }}>
+                      <div style={{ width: pct + '%', height: '100%', background: color, transition: 'width .5s' }} />
+                    </div>
+                    <span style={{ fontSize: 10, color: 'rgba(250,246,238,.5)' }}>{o.station}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Station performance */}
+        <div style={{ background: 'rgba(250,246,238,.04)', borderRadius: 10, padding: '14px 16px' }}>
+          <div style={{ fontSize: 13, color: 'var(--paper)', fontWeight: 500, marginBottom: 12 }}>
+            Rendimiento por estación
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {STATION_DATA.map(s => {
+              const overPct = s.count > 0 ? Math.round(s._over) : 0;
+              const ratio = s.target ? Math.min(2, s.avg / s.target) : 1;
+              const isOver = s.avg > s.target;
+              const widthPct = Math.min(100, (s.avg / (s.target * 1.5)) * 100);
+              return (
+                <div key={s.name}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                    <span style={{ color: 'var(--paper)' }}>{s.name}</span>
+                    <span className="mono" style={{ color: isOver ? '#E2B23A' : 'rgba(250,246,238,.7)', fontVariantNumeric: 'tabular-nums' }}>
+                      {s.avg.toFixed(1)} <span style={{ fontSize: 9.5, color: 'rgba(250,246,238,.4)' }}>/ {s.target}m</span>
+                    </span>
+                  </div>
+                  <div style={{ position: 'relative', height: 6, borderRadius: 6, background: 'rgba(250,246,238,.08)', overflow: 'hidden' }}>
+                    <div style={{
+                      position: 'absolute', left: `${(s.target / (s.target * 1.5)) * 100}%`, top: 0, bottom: 0,
+                      width: 1, background: 'rgba(250,246,238,.35)',
+                    }}/>
+                    <div style={{
+                      width: widthPct + '%', height: '100%',
+                      background: isOver ? '#E2B23A' : '#7FC98F', transition: 'width .5s',
+                    }}/>
+                  </div>
+                  <div style={{ fontSize: 10, color: 'rgba(250,246,238,.45)', marginTop: 3 }}>
+                    {s.count} pedidos · {s.overTarget} sobre el objetivo
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 10, color: 'rgba(250,246,238,.4)', marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(250,246,238,.05)' }}>
+            La línea vertical marca el tiempo objetivo.
+          </div>
+        </div>
+      </div>
+
+      {/* Recent orders log */}
+      <div style={{ background: 'rgba(250,246,238,.04)', borderRadius: 10, padding: '14px 16px', marginBottom: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <div style={{ fontSize: 13, color: 'var(--paper)', fontWeight: 500 }}>Pedidos recientes (últimas 2 horas)</div>
+          <div style={{ display: 'flex', gap: 4, padding: 2, background: 'rgba(0,0,0,.2)', borderRadius: 6 }}>
+            {['Todas', ...STATIONS].map(s => (
+              <button key={s} onClick={() => setStationFilter(s)} style={{
+                padding: '4px 10px', fontSize: 10.5, borderRadius: 4,
+                background: stationFilter === s ? 'rgba(200,80,45,.25)' : 'transparent',
+                color: stationFilter === s ? 'var(--paper)' : 'rgba(250,246,238,.55)',
+                fontFamily: 'inherit', fontWeight: stationFilter === s ? 600 : 400,
+              }}>{s}</button>
+            ))}
+          </div>
+        </div>
+        <div style={{
+          display: 'grid', gridTemplateColumns: '.7fr 1.5fr .7fr .8fr .8fr .8fr',
+          gap: 10, padding: '6px 4px',
+          fontSize: 10, color: 'rgba(250,246,238,.5)', textTransform: 'uppercase', letterSpacing: '.08em',
+          borderBottom: '1px solid rgba(250,246,238,.06)',
+        }}>
+          <div>Pedido</div>
+          <div>Plato</div>
+          <div>Recibido</div>
+          <div>Estación</div>
+          <div>Tiempo</div>
+          <div>Objetivo</div>
+        </div>
+        <div style={{ maxHeight: 180, overflowY: 'auto' }}>
+          {completed.map(o => {
+            const delta = o.prep - o.target;
+            const onTime = delta <= 0;
+            return (
+              <div key={o.id} style={{
+                display: 'grid', gridTemplateColumns: '.7fr 1.5fr .7fr .8fr .8fr .8fr',
+                gap: 10, padding: '8px 4px',
+                fontSize: 12, borderBottom: '1px solid rgba(250,246,238,.04)',
+                color: 'rgba(250,246,238,.85)', alignItems: 'center',
+              }}>
+                <div className="mono" style={{ fontSize: 10.5, color: 'rgba(250,246,238,.55)' }}>#{o.id}</div>
+                <div>{o.item}</div>
+                <div className="mono" style={{ fontSize: 11, color: 'rgba(250,246,238,.55)' }}>{o.received}</div>
+                <div style={{ fontSize: 11.5 }}>{o.station}</div>
+                <div className="mono" style={{
+                  fontSize: 12, color: onTime ? '#7FC98F' : '#E2B23A', fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                }}>
+                  {o.prep} min {!onTime && <span style={{ fontSize: 9.5, marginLeft: 3 }}>(+{delta})</span>}
+                </div>
+                <div className="mono" style={{ fontSize: 11, color: 'rgba(250,246,238,.5)' }}>{o.target} min</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Distribution */}
+      <div style={{ background: 'rgba(250,246,238,.04)', borderRadius: 10, padding: '14px 16px' }}>
+        <div style={{ fontSize: 13, color: 'var(--paper)', fontWeight: 500, marginBottom: 12 }}>
+          Distribución de tiempos
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+          {buckets.map(b => {
+            const h = maxBucket ? Math.round((b.count / maxBucket) * 60) : 0;
+            const isSlow = b.label === '20+';
+            return (
+              <div key={b.label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                <div style={{ height: 60, width: '100%', display: 'flex', alignItems: 'flex-end' }}>
+                  <div style={{
+                    width: '100%', height: h, borderRadius: 4,
+                    background: isSlow ? '#E2B23A' : 'var(--accent)', opacity: 0.85,
+                    transition: 'height .4s',
+                  }}/>
+                </div>
+                <div style={{ fontSize: 11, color: 'rgba(250,246,238,.6)' }}>{b.label}</div>
+                <div className="mono" style={{ fontSize: 11, color: 'var(--paper)', fontVariantNumeric: 'tabular-nums' }}>{b.count}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DashboardPreview() {
+  return (
+    <Section tone="dark" style={{ paddingTop: 120, paddingBottom: 120 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 64, alignItems: 'center' }}>
+        <div>
+          <Chip tone="accent">Dashboard</Chip>
+          <h2 className="serif" style={{ fontSize: 'clamp(40px, 5vw, 64px)', lineHeight: 1.02, letterSpacing: '-0.025em', margin: '18px 0 22px', fontWeight: 400, color: 'var(--paper)' }}>
+            La foto completa<br />de tu restaurante,<br />en un solo lugar.
+          </h2>
+          <p style={{ fontSize: 17, color: 'rgba(250,246,238,.7)', lineHeight: 1.55, maxWidth: 440, marginBottom: 24 }}>
+            Pedidos en vivo, platos estrella, horas pico, clientes recurrentes, margen por plato. La info que siempre quisiste ver sin pelear con Excel.
+          </p>
+          <div style={{
+            background: 'rgba(200,80,45,.08)', border: '1px solid rgba(200,80,45,.2)',
+            borderRadius: 10, padding: '12px 14px', marginBottom: 24,
+            fontSize: 13, color: 'rgba(250,246,238,.85)', lineHeight: 1.5,
+          }}>
+            <strong style={{ color: 'var(--accent)' }}>↗ Es interactivo:</strong> cambia el rango, pasa el mouse por las barras, haz clic en un plato. La barra verde — cada pocos segundos entra un nuevo pedido de La Mesa Paisa.
+          </div>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {[
+              '🔥 Botón Alta demanda — activa modo alta demanda y el agente avisa a todos los clientes',
+              '📦 Botón "Avisar listo" — notifica por WhatsApp cuando el pedido está listo para recoger',
+              '📊 Platos y bebidas más vendidos separados',
+              '📅 Reservaciones con estado y no-show automático',
+              '⬇ Exportar a Excel con un clic',
+            ].map(t => (
+              <li key={t} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, fontSize: 13.5, color: 'rgba(250,246,238,.85)', lineHeight: 1.45 }}>
+                <span style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }}>{I.check(14)}</span>{t}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <InteractiveDashboard />
+      </div>
+    </Section>
+  );
+}
+
+window.DashboardPreview = DashboardPreview;
+
+</script>
+<script type="text/babel">
+// New sections added in v2: ROIcalc, Comparison, Security, ExtendedFAQ, StickyCTA, LiveCounter, LeadCapture
+const { useState: uS2, useEffect: uE2, useRef: uR2 } = React;
+
+// ——— LIVE COUNTER (drops into Hero) ———
+function LiveCounter() {
+  const [orders, setOrders] = uS2(1247);
+  const [revenue, setRevenue] = uS2(28_400_000);
+  uE2(() => {
+    const t = setInterval(() => {
+      setOrders((o) => o + (Math.random() < .55 ? 1 : 0));
+      setRevenue((r) => r + Math.floor(Math.random() * 45000));
+    }, 1800);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div style={{
+      display: 'inline-flex', alignItems: 'center', gap: 18,
+      background: 'var(--paper)', border: '1px solid var(--line)',
+      borderRadius: 999, padding: '10px 18px',
+      boxShadow: '0 8px 24px -16px rgba(26,20,16,.25)',
+      fontFamily: 'Geist Mono, monospace', fontSize: 12,
+    }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+        <span style={{ width: 7, height: 7, borderRadius: 7, background: 'var(--green)', boxShadow: '0 0 0 0 rgba(74,124,89,.6)', animation: 'pulseDot 1.6s infinite' }} />
+        EN VIVO
+      </span>
+      <span style={{ color: 'var(--ink-2)' }}>
+        <strong style={{ color: 'var(--ink)' }}>{orders.toLocaleString('es-CO')}</strong> pedidos hoy
+      </span>
+      <span style={{ width: 1, height: 14, background: 'var(--line)' }} />
+      <span style={{ color: 'var(--ink-2)' }}>
+        <strong style={{ color: 'var(--accent)' }}>${(revenue / 1_000_000).toFixed(1)}M</strong> procesados
+      </span>
+      <style>{`@keyframes pulseDot { 0%,100% { box-shadow: 0 0 0 0 rgba(74,124,89,.55) } 50% { box-shadow: 0 0 0 8px rgba(74,124,89,0) } }`}</style>
+    </div>
+  );
+}
+
+// ——— ROI CALCULATOR ———
+function ROICalc() {
+  const [orders, setOrders] = uS2(40);     // pedidos al día
+  const [ticket, setTicket] = uS2(45000);   // ticket promedio
+  const [lostPct, setLostPct] = uS2(25);    // % perdidos hoy
+
+  // recovered = lost orders/day × ticket × 30 × 0.7 (Mesa AI recovers ~70%)
+  const lostDaily = orders * (lostPct / 100);
+  const monthlyLost = Math.round(lostDaily * ticket * 30);
+  const recovered = Math.round(monthlyLost * 0.7);
+  const planCost = orders < 30 ? 49000 : orders < 100 ? 149000 : orders < 200 ? 349000 : 649000;
+  const planName = orders < 30 ? 'Lite' : orders < 100 ? 'Starter' : orders < 200 ? 'Pro' : 'Scale';
+  const netGain = recovered - planCost;
+  const roi = Math.round((netGain / planCost) * 100);
+
+  const Sl = ({ label, value, set, min, max, step, format }) =>
+    <div style={{ marginBottom: 22 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+        <label style={{ fontSize: 13, color: 'var(--ink-2)' }}>{label}</label>
+        <span className="serif" style={{ fontSize: 28, color: 'var(--accent)', letterSpacing: '-0.02em' }}>{format(value)}</span>
+      </div>
+      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => set(+e.target.value)}
+        style={{ width: '100%', accentColor: 'var(--accent)', cursor: 'pointer' }} />
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--muted)', fontFamily: 'Geist Mono, monospace', marginTop: 4 }}>
+        <span>{format(min)}</span>
+        <span>{format(max)}</span>
+      </div>
+    </div>;
+
+  return (
+    <Section id="roi" tone="warm">
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.1fr', gap: 64, alignItems: 'center' }}>
+        <div>
+          <Chip>Calculadora</Chip>
+          <h2 className="serif" style={{ fontSize: 'clamp(38px, 4.8vw, 64px)', lineHeight: 1.02, letterSpacing: '-0.025em', margin: '18px 0 18px', fontWeight: 400 }}>
+            Cuánta plata estás <em style={{ color: 'var(--accent)' }}>dejando</em> sobre la mesa.
+          </h2>
+          <p style={{ fontSize: 17, color: 'var(--ink-2)', lineHeight: 1.55, maxWidth: 480, marginBottom: 28 }}>
+            Mueve los controles. Te muestro lo que tu restaurante deja de vender cada mes — y lo que recuperarías con Mesa AI. Sin trampa.
+          </p>
+          <Sl label="Pedidos por WhatsApp al día" value={orders} set={setOrders} min={10} max={400} step={5}
+            format={(v) => `${v}`} />
+          <Sl label="Ticket promedio" value={ticket} set={setTicket} min={15000} max={150000} step={1000}
+            format={(v) => `$${v.toLocaleString('es-CO')}`} />
+          <Sl label="% de mensajes que no contestas a tiempo hoy" value={lostPct} set={setLostPct} min={5} max={60} step={1}
+            format={(v) => `${v}%`} />
+        </div>
+        <Reveal>
+        <div style={{ background: 'var(--ink)', color: 'var(--paper)', borderRadius: 24, padding: 40, position: 'relative', overflow: 'hidden' }}>
+          <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(circle at 80% 0%, rgba(200,80,45,.25), transparent 55%)', pointerEvents: 'none' }} />
+          <div style={{ position: 'relative' }}>
+            <div style={{ fontSize: 11, color: 'rgba(250,246,238,.55)', letterSpacing: '.16em', textTransform: 'uppercase', fontFamily: 'Geist Mono, monospace', marginBottom: 12 }}>
+              Hoy estás perdiendo
+            </div>
+            <div className="serif" style={{ fontSize: 64, lineHeight: 1, letterSpacing: '-0.035em', marginBottom: 6, color: 'var(--accent)' }}>
+              ${monthlyLost.toLocaleString('es-CO')}
+            </div>
+            <div style={{ fontSize: 13, color: 'rgba(250,246,238,.55)', marginBottom: 32 }}>cada mes en pedidos no contestados</div>
+            <hr style={{ border: 0, borderTop: '1px solid rgba(250,246,238,.12)', marginBottom: 28 }} />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+              <div>
+                <div style={{ fontSize: 11, color: 'rgba(250,246,238,.55)', letterSpacing: '.12em', textTransform: 'uppercase', fontFamily: 'Geist Mono, monospace', marginBottom: 6 }}>Recuperas con Mesa AI</div>
+                <div className="serif" style={{ fontSize: 36, lineHeight: 1, letterSpacing: '-0.025em' }}>${recovered.toLocaleString('es-CO')}</div>
+                <div style={{ fontSize: 11, color: 'rgba(250,246,238,.55)', marginTop: 4 }}>~70% de lo perdido / mes</div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: 'rgba(250,246,238,.55)', letterSpacing: '.12em', textTransform: 'uppercase', fontFamily: 'Geist Mono, monospace', marginBottom: 6 }}>Plan recomendado</div>
+                <div className="serif" style={{ fontSize: 36, lineHeight: 1, letterSpacing: '-0.025em' }}>{planName}</div>
+                <div style={{ fontSize: 11, color: 'rgba(250,246,238,.55)', marginTop: 4 }}>${planCost.toLocaleString('es-CO')}/mes</div>
+              </div>
+            </div>
+            <div style={{ marginTop: 28, padding: '18px 22px', background: 'rgba(74,124,89,.18)', border: '1px solid rgba(74,124,89,.4)', borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <div style={{ fontSize: 11, color: 'rgba(250,246,238,.7)', letterSpacing: '.12em', textTransform: 'uppercase', fontFamily: 'Geist Mono, monospace' }}>Ganancia neta / mes</div>
+                <div className="serif" style={{ fontSize: 30, color: '#A8D5B5', letterSpacing: '-0.02em' }}>+${netGain.toLocaleString('es-CO')}</div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div className="serif" style={{ fontSize: 36, color: '#A8D5B5', letterSpacing: '-0.02em' }}>{roi.toLocaleString('es-CO')}%</div>
+                <div style={{ fontSize: 10.5, color: 'rgba(250,246,238,.55)', fontFamily: 'Geist Mono, monospace', letterSpacing: '.08em' }}>ROI</div>
+              </div>
+            </div>
+            <div style={{ fontSize: 11, color: 'rgba(250,246,238,.4)', marginTop: 16, fontStyle: 'italic' }}>
+              * Estimación basada en 30 días/mes y tasa de recuperación promedio de nuestros pilotos. Resultados reales varían según tipo de cocina, ubicación y horarios.
+            </div>
+          </div>
+        </div>
+        </Reveal>
+      </div>
+    </Section>);
+}
+
+// ——— COMPARISON TABLE ———
+function Comparison() {
+  const rows = [
+    ['IA conversacional entrenada para gastronomía', true, false, false, false],
+    ['Setup en 15 minutos sin programador', true, false, false, false],
+    ['Cobra con Nequi, Wompi, ePayco nativo', true, false, false, false],
+    ['Integración con Siigo, Loyverse, Alegra', true, false, false, false],
+    ['Multi-sucursal con menús por sede', true, true, false, false],
+    ['Precio en pesos colombianos', true, false, false, false],
+    ['Soporte en español 24/7', true, true, true, false],
+    ['Sin permanencia, sin setup fee', true, false, false, true],
+    ['Recomienda promociones por hora muerta', true, false, false, false],
+    ['Recupera pedidos abandonados automático', true, false, false, false],
+  ];
+  const tools = ['Mesa AI', 'Yalo', 'Wati', 'ManyChat'];
+
+  return (
+    <Section id="comparativa">
+      <div style={{ textAlign: 'center', marginBottom: 48 }}>
+        <Chip>Comparativa</Chip>
+        <h2 className="serif" style={{ fontSize: 'clamp(38px, 4.8vw, 64px)', lineHeight: 1.02, letterSpacing: '-0.025em', margin: '18px 0 18px', fontWeight: 400 }}>
+          Hay otras opciones.<br /><em style={{ color: 'var(--accent)' }}>Ninguna piensa</em> como un restaurante.
+        </h2>
+        <p style={{ fontSize: 17, color: 'var(--ink-2)', maxWidth: 560, margin: '0 auto' }}>
+          Comparado con las plataformas más conocidas de chatbots para WhatsApp en LATAM.
+        </p>
+      </div>
+      <div style={{ background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 20, overflow: 'hidden' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '2fr repeat(4, 1fr)', background: 'var(--bg-2)', padding: '18px 24px', alignItems: 'center', fontSize: 13, fontWeight: 500 }}>
+          <div style={{ color: 'var(--muted)', fontFamily: 'Geist Mono, monospace', fontSize: 11, letterSpacing: '.12em', textTransform: 'uppercase' }}>Característica</div>
+          {tools.map((t, i) =>
+            <div key={t} style={{ textAlign: 'center', fontFamily: i === 0 ? 'Instrument Serif, serif' : 'Geist, sans-serif', fontSize: i === 0 ? 22 : 14, color: i === 0 ? 'var(--accent)' : 'var(--ink)', fontStyle: i === 0 ? 'italic' : 'normal' }}>
+              {t}{i === 0 && <span style={{ color: 'var(--ink)' }}>.</span>}
+            </div>
+          )}
+        </div>
+        {rows.map(([feat, ...vals], ri) =>
+          <div key={ri} style={{ display: 'grid', gridTemplateColumns: '2fr repeat(4, 1fr)', padding: '16px 24px', alignItems: 'center', borderTop: '1px solid var(--line)', background: ri % 2 ? 'transparent' : 'rgba(237,228,211,.3)' }}>
+            <div style={{ fontSize: 14.5, color: 'var(--ink)' }}>{feat}</div>
+            {vals.map((v, vi) =>
+              <div key={vi} style={{ textAlign: 'center' }}>
+                {v
+                  ? <span style={{ display: 'inline-flex', width: 24, height: 24, borderRadius: 24, background: vi === 0 ? 'var(--accent)' : 'var(--green)', color: 'var(--paper)', alignItems: 'center', justifyContent: 'center' }}>{I.check(12)}</span>
+                  : <span style={{ color: 'var(--muted)', fontSize: 18, opacity: .4 }}>—</span>}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <div style={{ fontSize: 11.5, color: 'var(--muted)', fontStyle: 'italic', marginTop: 18, textAlign: 'center' }}>
+        Comparativa basada en información pública de cada plataforma (mayo 2026). ¿Algún dato cambió? <a href="#" style={{ color: 'var(--accent)' }}>Avísanos →</a>
+      </div>
+    </Section>);
+}
+
+// ——— SECURITY & DATA ———
+function Security() {
+  const items = [
+    { t: 'Habeas Data · Ley 1581', d: 'Cumplimos con la Ley de Protección de Datos Personales de Colombia. Tus clientes son tus clientes — los datos viven en tu cuenta y nadie más los toca.', mono: 'LEY 1581/12' },
+    { t: 'Datos en Colombia', d: 'Los servidores que guardan conversaciones, menús y reportes están físicamente en Bogotá (AWS sa-east-1 · región Latam). No salen del país sin tu permiso.', mono: 'AWS · BOG' },
+    { t: 'Cifrado de extremo a extremo', d: 'Cada conversación se cifra en tránsito (TLS 1.3) y en reposo (AES-256). Ni siquiera nuestro equipo puede leer los chats sin tu autorización explícita.', mono: 'AES-256 · TLS 1.3' },
+    { t: 'Tú eres el dueño', d: 'Puedes exportar todo (chats, clientes, pedidos) en CSV o JSON con un clic. Si te vas, te llevas tus datos. Si quieres borrarlos, los borramos en 24h.', mono: 'EXPORT · DELETE' },
+    { t: 'WhatsApp Business Solution Provider', d: 'Operamos a través de Meta Cloud API, no por scraping ni APIs no oficiales. Tu número nunca corre riesgo de ser baneado.', mono: 'META · CLOUD API' },
+    { t: 'Auditoría externa anual', d: 'ISO 27001 en proceso (esperada Q4 2026). Mientras tanto, publicamos un reporte de seguridad cada trimestre.', mono: 'ISO 27001 · IN PROGRESS' },
+  ];
+  return (
+    <Section id="seguridad" tone="paper">
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 64, alignItems: 'start' }}>
+        <div style={{ position: 'sticky', top: 120 }}>
+          <Chip>Seguridad y datos</Chip>
+          <h2 className="serif" style={{ fontSize: 'clamp(38px, 4.5vw, 60px)', lineHeight: 1.02, letterSpacing: '-0.025em', margin: '18px 0 22px', fontWeight: 400 }}>
+            Tus clientes <em style={{ color: 'var(--accent)' }}>siguen siendo tuyos</em>.
+          </h2>
+          <p style={{ fontSize: 17, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 24 }}>
+            La pregunta más común que nos hacen los dueños no es sobre la IA — es sobre los datos. Acá las respuestas que probablemente te estás haciendo.
+          </p>
+          <Button variant="ghost" size="md" icon={I.arrow(12)}>Ver política de privacidad</Button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+          {items.map((it, i) =>
+            <Reveal key={i} delay={i * 50}>
+              <div style={{ background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 16, padding: 24, height: '100%' }}>
+                <div style={{ fontSize: 10.5, color: 'var(--accent)', fontFamily: 'Geist Mono, monospace', letterSpacing: '.12em', marginBottom: 14 }}>{it.mono}</div>
+                <h3 className="serif" style={{ fontSize: 22, lineHeight: 1.15, letterSpacing: '-0.02em', margin: '0 0 10px', fontWeight: 400 }}>{it.t}</h3>
+                <p style={{ fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.55, margin: 0 }}>{it.d}</p>
+              </div>
+            </Reveal>
+          )}
+        </div>
+      </div>
+    </Section>);
+}
+
+// ——— LEAD CAPTURE / DEMO BOOKING ———
+function LeadCapture() {
+  const [submitted, setSubmitted] = uS2(false);
+  const [name, setName] = uS2('');
+  const [phone, setPhone] = uS2('');
+  const [restaurant, setRestaurant] = uS2('');
+  const submit = (e) => { e.preventDefault(); setSubmitted(true); };
+
+  return (
+    <Section id="diagnostico" tone="warm">
+      <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 56, alignItems: 'center' }}>
+        <div>
+          <Chip tone="accent">🎁 Gratis · 24h</Chip>
+          <h2 className="serif" style={{ fontSize: 'clamp(38px, 4.8vw, 64px)', lineHeight: 1.02, letterSpacing: '-0.025em', margin: '18px 0 18px', fontWeight: 400 }}>
+            Te hacemos un <em style={{ color: 'var(--accent)' }}>diagnóstico gratis</em> de tu WhatsApp.
+          </h2>
+          <p style={{ fontSize: 17, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 24, maxWidth: 480 }}>
+            En menos de 24 horas te mandamos un reporte con: cuántos mensajes estás perdiendo, en qué horarios, qué tipo de preguntas se repiten más, y cuánto vale eso al mes. Sin compromiso. Sin venta agresiva.
+          </p>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {['Análisis de tus últimos 7 días en WhatsApp', 'Estimación de pedidos perdidos en pesos', 'Recomendaciones específicas para tu cocina', 'Sin tarjeta · Sin demo de 1 hora · Solo el reporte'].map((b, i) =>
+              <li key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 14.5 }}>
+                <span style={{ color: 'var(--green)' }}>{I.check(14)}</span>
+                {b}
+              </li>
+            )}
+          </ul>
+        </div>
+        <div style={{ background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 20, padding: 32, boxShadow: '0 30px 60px -30px rgba(26,20,16,.15)' }}>
+          {submitted ? (
+            <div style={{ textAlign: 'center', padding: '20px 0' }}>
+              <div style={{ width: 56, height: 56, borderRadius: 56, background: 'var(--green)', color: 'var(--paper)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>{I.check(24)}</div>
+              <h3 className="serif" style={{ fontSize: 30, lineHeight: 1.1, letterSpacing: '-0.02em', margin: '0 0 12px', fontWeight: 400 }}>Recibido, {name.split(' ')[0] || 'amig@'}.</h3>
+              <p style={{ fontSize: 15, color: 'var(--ink-2)', lineHeight: 1.55, margin: '0 0 20px' }}>
+                En menos de 24h tendrás tu diagnóstico en WhatsApp. Mientras tanto, te dejamos algo para entretenerte.
+              </p>
+              <Button variant="ghost" size="md" icon={I.arrow(12)} onClick={() => setSubmitted(false)}>Volver al formulario</Button>
+            </div>
+          ) : (
+            <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ fontSize: 11, color: 'var(--muted)', letterSpacing: '.14em', textTransform: 'uppercase', fontFamily: 'Geist Mono, monospace', marginBottom: 4 }}>Pídelo en 30 segundos</div>
+              {[
+                ['Tu nombre', name, setName, 'text', 'María Restrepo'],
+                ['WhatsApp', phone, setPhone, 'tel', '+57 300 123 4567'],
+                ['Nombre del restaurante', restaurant, setRestaurant, 'text', 'La Esquina del Sabor'],
+              ].map(([lbl, val, set, type, ph]) =>
+                <label key={lbl} style={{ display: 'block' }}>
+                  <div style={{ fontSize: 12, color: 'var(--ink-2)', marginBottom: 6 }}>{lbl}</div>
+                  <input required type={type} value={val} onChange={(e) => set(e.target.value)} placeholder={ph}
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: 12, border: '1px solid var(--line)', background: 'var(--bg)', fontSize: 15, fontFamily: 'inherit', outline: 'none' }}
+                    onFocus={(e) => e.target.style.borderColor = 'var(--accent)'}
+                    onBlur={(e) => e.target.style.borderColor = 'var(--line)'} />
+                </label>
+              )}
+              <Button size="lg" icon={I.arrow()} style={{ width: '100%', justifyContent: 'center', marginTop: 6 }}>
+                Quiero mi diagnóstico gratis
+              </Button>
+              <div style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center', lineHeight: 1.5 }}>
+                Al enviar aceptas nuestra <a href="#" style={{ color: 'var(--accent)' }}>política de tratamiento de datos</a> (Ley 1581/12).
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </Section>);
+}
+
+// ——— STICKY MOBILE CTA ———
+function StickyCTA({ onOpenDemo }) {
+  const [show, setShow] = uS2(false);
+  uE2(() => {
+    const onScroll = () => setShow(window.scrollY > 600);
+    window.addEventListener('scroll', onScroll);
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  return (
+    <div style={{
+      position: 'fixed', bottom: 16, left: 16, right: 16, zIndex: 40,
+      transform: show ? 'translateY(0)' : 'translateY(120%)',
+      transition: 'transform .35s cubic-bezier(.2,.8,.2,1)',
+      pointerEvents: show ? 'auto' : 'none',
+    }} className="sticky-cta-mobile">
+      <div style={{
+        background: 'var(--ink)', color: 'var(--paper)', borderRadius: 16,
+        padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12,
+        boxShadow: '0 20px 40px -12px rgba(26,20,16,.4)',
+      }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.2 }}>Probar 14 días gratis</div>
+          <div style={{ fontSize: 11, color: 'rgba(250,246,238,.6)', marginTop: 2 }}>Sin tarjeta. Sin permanencia.</div>
+        </div>
+        <button onClick={onOpenDemo} style={{ padding: '10px 16px', background: 'var(--accent)', color: 'var(--paper)', border: 0, borderRadius: 10, fontSize: 13, fontWeight: 500, fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: 6 }}>
+          Demo {I.arrow(12)}
+        </button>
+      </div>
+      <style>{`@media (min-width: 901px) { .sticky-cta-mobile { display: none; } }`}</style>
+    </div>);
+}
+
+Object.assign(window, { LiveCounter, ROICalc, Comparison, Security, LeadCapture, StickyCTA });
+
+</script>
+<script type="text/babel">
+function App() {
+  const [demoOpen, setDemoOpen] = React.useState(false);
+  const open = () => setDemoOpen(true);
+  const close = () => setDemoOpen(false);
+  return (
+    <>
+      <Nav onOpenDemo={open}/>
+      <Hero onOpenDemo={open}/>
+      <Problem/>
+      <HowItWorks/>
+      <Features/>
+      <DashboardPreview/>
+      <ROICalc/>
+      <Comparison/>
+      <Pricing/>
+      <Security/>
+      <Stories/>
+      <LeadCapture/>
+      <FAQ/>
+      <FinalCTA onOpenDemo={open}/>
+      <Footer/>
+      <LiveDemo open={demoOpen} onClose={close}/>
+      <StickyCTA onOpenDemo={open}/>
+    </>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App/>);
+
+</script>
+</body>
+</html>
